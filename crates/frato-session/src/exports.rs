@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::Session;
 use crate::doc::{Doc, FileDoc};
-use crate::params::Args;
+use crate::params::{Args, bad};
 pub use local::ExportStore;
 use local::{Evidence, Local, Permit};
 
@@ -349,6 +349,11 @@ impl Session {
                 run(self)
             };
         }
+        if let (Some(endings), Some(path)) = (endings, args.text("path"))
+            && id.starts_with("list.")
+        {
+            check_ending(Path::new(path.trim()), endings)?;
+        }
         let mut before = self.export_state();
         let previous = self.history.state_id();
         let prior = self.history.snapshot();
@@ -570,6 +575,25 @@ pub(crate) fn missing_plans(outcome: &mut Outcome, names: impl IntoIterator<Item
     {
         missing.extend(names.map(Value::String));
     }
+}
+
+/// Refuses a name that says of itself to be something else than what is written.
+fn check_ending(path: &Path, endings: &[&str]) -> Result<(), CommandError> {
+    let own = path.extension();
+    if own.is_some_and(|own| {
+        endings
+            .iter()
+            .any(|ending| own.eq_ignore_ascii_case(ending))
+    }) {
+        return Ok(());
+    }
+    let all: Vec<String> = endings.iter().map(|ending| format!(".{ending}")).collect();
+    let all = all.join(", ");
+    Err(bad(
+        "path",
+        format!("must end in one of these: {all}"),
+        format!("muss auf eine dieser Endungen enden: {all}"),
+    ))
 }
 
 fn endings(id: &str) -> Option<&'static [&'static str]> {

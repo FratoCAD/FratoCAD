@@ -92,7 +92,7 @@ fn a_wall_has_the_u_value_of_its_layers() {
         let view = &s.constructions()[0].params["walls"][0];
         assert_eq!(view["build_up"], json!(layers));
         if towards.is_none() {
-            assert_eq!(view["heat"]["u_value"], found["u_value"]);
+            assert_eq!(view["heat"]["u_value"], found["as_built"]["u_value"]);
         }
         run(&mut s, "wall.delete", json!({"wall": found["wall"]}));
     }
@@ -116,6 +116,22 @@ fn all_timber_belongs_to_the_length_between_the_built_ends() {
         assert_near(&built["u_value"], u, "all timber");
     };
     check(&mut s, 1, 3000., 6., 2.032265);
+    let copy = json!({"elements":[7],"by":[200,0,0]});
+    run(&mut s, "modify.copy", copy);
+    run(&mut s, "edit.delete", json!({"elements":[7]}));
+    check(&mut s, 1, 3000., 6., 2.032265);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    // One 60 x 2220 stud less: f=.1675, R'=1/(f/1.70846+(1-f)/.43316),
+    // R''=.17+.2/(.13f+.76(1-f)), U=2/(R'+R'').
+    run(&mut s, "edit.delete", json!({"elements":[6]}));
+    check(&mut s, 1, 3000., 5., 2.060487);
+    assert_near(
+        &s.constructions()[0].params["walls"][0]["heat"]["u_value"],
+        2.060487,
+        "window",
+    );
+    run(&mut s, "edit.undo", json!({}));
     for (start, end) in [([3000, 0, 0], [3000, 2000, 0]), ([0, 2000, 0], [0, 0, 0])] {
         wall(
             &mut s,
@@ -138,6 +154,66 @@ fn all_timber_belongs_to_the_length_between_the_built_ends() {
     run(&mut opened, "file.open", json!({"path":path}));
     check(&mut opened, 1, 3400., 8., 2.002199);
     check(&mut opened, 4, 3400., 7., 2.027267);
+}
+
+#[test]
+fn the_grid_cannot_supply_a_missing_wall_loss() {
+    let (mut s, _) = Fake::session();
+    for (name, kind, density, lambda) in [
+        ("ProbeT", "solid", 400, 1.05),
+        ("Wool", "mineral", 40, 0.035),
+    ] {
+        run(
+            &mut s,
+            "material.set",
+            json!({"name":name, "kind":kind, "density":density, "heat_capacity":900, "lambda":lambda}),
+        );
+    }
+    let outline = |z| [[0, 0, z], [5000, 0, z], [5000, 4000, z], [0, 4000, z]];
+    let corners = outline(0);
+    for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+        wall(
+            &mut s,
+            json!({"start":a,"end":b,"storey":"EG","layers":"studs 160 ProbeT + Wool"}),
+        );
+    }
+    for (id, z) in [(1, -180), (2, 2500)] {
+        run(
+            &mut s,
+            "floor.create",
+            json!({"outline":outline(z),"height":z,"measure":"bottom","joist_height":180,"above":"none","along":[0,1,0],"lift_above":false}),
+        );
+        run(&mut s, "envelope.set", json!({"floor":id,"u_value":"1"}));
+    }
+    run(
+        &mut s,
+        "energy.set",
+        json!({"thermal_bridges":"0","volume":"100","outside":"-10"}),
+    );
+    // R'=1/(f/(.17+.16/1.05)+(1-f)/(.17+.16/.035)), R''=.17+.16/(.035+1.015f).
+    // At f=60/625 their ratio is 1.4856. Three plates plus 11,9,10,8 studs of
+    // 2.32 m on 5.32,4.16,5.16,4 m give 1.509,1.507,1.511,1.510: all over 1.5.
+    let answer = run(&mut s, "list.u_value", json!({"wall":1}));
+    assert_near(&one(&answer)["u_value"], 0.583872, "grid");
+    assert!(one(&answer)["as_built"]["timber_share"].is_number());
+    assert!(one(&answer)["as_built"]["u_value"].is_null());
+    assert!(s.constructions()[0].params["walls"][0]["heat"]["u_value"].is_null());
+    let energy = run(&mut s, "list.energy", json!({})).value;
+    // Not (48.2 x .583872 + 20 x 1.6 + 19) x 30/1000 = 2.37 kW.
+    assert_eq!(energy["missing"]["u_value"].as_array().unwrap().len(), 4);
+    assert!(energy["states"][0]["load_kw"].is_null());
+
+    // At lambda .13 and with one stud less in wall 1, the same method gives
+    // H_T = 13.3(.303225+.304905) + 10.8(.311402+.306693) + 20(1+.6).
+    run(
+        &mut s,
+        "material.set",
+        json!({"name":"ProbeT","kind":"solid","density":400,"heat_capacity":900,"lambda":0.13}),
+    );
+    run(&mut s, "edit.delete", json!({"elements":[9]}));
+    let state = &run(&mut s, "list.energy", json!({})).value["states"][0];
+    assert_near(&state["h_t"], 46.76355, "transmission");
+    assert_near(&state["load_kw"], (46.76355 + 19.0) * 0.030, "load");
 }
 
 #[test]
@@ -310,6 +386,23 @@ fn a_roof_has_a_u_value_as_soon_as_it_has_layers() {
             );
         }
     }
+    run(&mut s, "roof.frame", json!({"roof":1,"timbers":false}));
+    let refused = run_err(&mut s, "list.u_value", json!({"roof":1}));
+    assert!(format!("{refused:?}").contains("Schichten"));
+    let disabled = &s.constructions()[0].params["heat"];
+    assert!(disabled["u_value"].is_null());
+    assert!(
+        disabled["said"]["en"]
+            .as_str()
+            .unwrap()
+            .contains("no U-value")
+    );
+    run(&mut s, "edit.undo", json!({}));
+    assert_near(
+        &s.constructions()[0].params["heat"]["u_value"],
+        0.2680, // Last recipe: 160 wool, now towards outside again.
+        "framed again",
+    );
 }
 
 /// Roof, cheeks and front of a dormer have U-values of their own, worked out in the specification. The rafters of the
@@ -364,7 +457,12 @@ fn a_dormer_has_the_u_values_of_its_roof_its_cheeks_and_its_front() {
         assert_eq!(found["name"], name);
         assert_eq!(found["part"], part, "{name}");
         assert_near(&found["u_value"], u, name);
-        assert!(list.contains(&format!("{name};")), "{name}: {list}");
+        let cell = if name.contains(',') {
+            format!("\"{name}\";")
+        } else {
+            format!("{name};")
+        };
+        assert!(list.contains(&cell), "{name}: {list}");
     }
     // The front has studs beside its window and a lintel, the cheeks have not.
     let share = |at: usize| all[at]["as_built"]["timber_share"].as_f64().unwrap();
@@ -386,12 +484,12 @@ fn the_list_has_a_row_for_every_layer() {
     let text = std::fs::read_to_string(path).unwrap();
     // 1/(0.096/1.23077 + 0.904/4.57143) = 1/0.27575 = 3.62647 for the layer of studs, the rest as in the specification.
     for part in [
-        "Mineralwolle 035, darin C24 60 alle 625 mm;160,0;0,035;9,6;0,130;3,626",
+        "\"Mineralwolle 035, darin C24 60 alle 625 mm\";160,0;0,035;9,6;0,130;3,626",
         "Oberer Grenzwert;;;;;4,182",
-        "Gesamt, bis zur Hinterlüftung, nur mit den Ständern im Raster;;;9,6;;4,116;0,24;0,8;1,1",
+        "Gesamt, bis zur Hinterlüftung, nur mit den Ständern im Raster\";;;9,6;;4,116;0,24;0,8;1,1",
         // Three plates of 5000 and nine studs of 2320, all 60 wide: 0.9 + 1.2528 of 12.5 m2. With 0.4223 m2K/W beside the
         // studs R' = 1/(0.1722/1.6531 + 0.8278/4.9937) = 3.7045 and R'' = 0.4223 + 3.1152.
-        "Gesamt, bis zur Hinterlüftung, mit allem Holz der Wand;;;17,2;;3,621;0,28;0,8;1,1",
+        "Gesamt, bis zur Hinterlüftung, mit allem Holz der Wand\";;;17,2;;3,621;0,28;0,8;1,1",
         "Planungshilfe, kein Nachweis. Vor der Ausführung von einer Fachperson prüfen lassen.",
     ] {
         assert!(text.contains(part), "{part} in\n{text}");

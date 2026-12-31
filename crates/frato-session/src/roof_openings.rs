@@ -360,6 +360,13 @@ fn opening(
         .iter()
         .any(|name| args.given(name));
     if let Some(middle) = middle {
+        if is_on_side {
+            return Err(bad(
+                "side",
+                "give the middle (at) or two corners, or measure from a side (side, position, up), not both",
+                "Gib die Mitte (at) oder zwei Ecken an oder miss von einer Seite aus (side, position, up), nicht beides",
+            ));
+        }
         next.middle = middle;
     } else if is_on_side {
         let side = chosen_side(plan, args)?;
@@ -382,7 +389,16 @@ fn opening(
         let position = position.unwrap_or((rise.length - next.width) / 2.0);
         let up = args.number("up").or(present.map(|p| p.up));
         let up = up.unwrap_or_else(|| rise.halfway(&next));
-        next.middle = rise.middle(&next, position, up);
+        next.middle = rise
+            .checked_middle(&roof, &next, position, up)
+            .ok_or_else(|| {
+                let id = next.id;
+                let side = plan.side_id(side);
+                CommandError::Refused(Message::new(
+                    format!("At these distances, opening {id} does not lie on roof side {side}."),
+                    format!("Bei diesen Abständen liegt Öffnung {id} nicht auf Dachseite {side}."),
+                ))
+            })?;
     } else if known.is_none() {
         return Err(bad(
             "from",
@@ -415,6 +431,7 @@ pub(crate) struct OnSide {
 
 /// What rises from a side of the outline.
 pub(crate) struct Rise {
+    side: usize,
     /// The left end of the side, seen from outside, and the way along it.
     corner: DVec2,
     along: DVec2,
@@ -442,6 +459,7 @@ impl Rise {
         bands.sort_by_key(|(band, _)| *band);
         let bands: Vec<(f64, f64, f64)> = bands.into_iter().map(|(_, band)| band).collect();
         (!bands.is_empty()).then(|| Self {
+            side,
             corner,
             along,
             length: next.distance(corner),
@@ -471,8 +489,22 @@ impl Rise {
         })
     }
 
-    /// The middle of an opening whose lower left corner lies so far along the side and up the slope.
-    pub fn middle(&self, opening: &Opening, position: f64, up: f64) -> DVec2 {
+    /// Upper bound along the slope. A hip can shorten it at a particular station.
+    pub fn length_up(&self) -> f64 {
+        self.bands
+            .iter()
+            .map(|(low, high, cos)| (high - low) / cos)
+            .sum()
+    }
+
+    /// Only the middle survives in the plan. Beyond a ridge or hip it can fit another slope.
+    pub fn checked_middle(
+        &self,
+        roof: &Roof,
+        opening: &Opening,
+        position: f64,
+        up: f64,
+    ) -> Option<DVec2> {
         let mut rest = up;
         let mut place = 0.0;
         for (index, (low, high, cos)) in self.bands.iter().enumerate() {
@@ -484,7 +516,11 @@ impl Rise {
             rest -= whole;
         }
         let along = self.along * (position + opening.width / 2.0);
-        self.corner + along + self.along.perp() * place
+        let middle = self.corner + along + self.along.perp() * place;
+        surface_at(roof, middle)?
+            .sides
+            .contains(&self.side)
+            .then_some(middle)
     }
 
     /// The same the other way round.

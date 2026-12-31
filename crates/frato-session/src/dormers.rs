@@ -1007,7 +1007,7 @@ fn dormer(
     known: Option<&DormerPlan>,
     named: u32,
     args: &Args,
-) -> Result<DormerPlan, CommandError> {
+) -> Result<(DormerPlan, Option<f64>), CommandError> {
     let roof = plan.roof().map_err(CommandError::Refused)?;
     let mut next = known.cloned().unwrap_or_else(|| {
         let present = plan.dormers.iter().map(|dormer| dormer.id);
@@ -1093,6 +1093,7 @@ fn dormer(
     let given = args.number("pitch");
     // With another roof the pitch is another one too.
     let is_usual = known.is_none() || is_other;
+    let mut kept_up = None;
     let is_on_side = ["side", "position", "up"]
         .iter()
         .any(|name| args.given(name));
@@ -1115,9 +1116,10 @@ fn dormer(
                 "Von dieser Seite steigt keine Dachfläche auf",
             )
         })?;
-        let present = present.filter(|place| place.side == side);
+        // The station belongs to one eaves line, the distance up the slope travels with the dormer.
+        let same_side = present.filter(|place| place.side == side);
         let front = next.front();
-        let position = args.number("position").or(present.map(|p| p.position));
+        let position = args.number("position").or(same_side.map(|p| p.position));
         let position = position.unwrap_or((rise.length - next.width) / 2.0);
         let up = args.number("up").or(present.map(|p| p.up));
         // Without a word about it the dormer lies in the middle of the slope.
@@ -1139,7 +1141,18 @@ fn dormer(
             .reach(steep);
             rise.halfway(&Opening { length, ..front }).max(0.0)
         });
-        next.place = rise.middle(&front, position, up);
+        if !args.given("up") && same_side.is_none() && present.is_some() {
+            kept_up = Some(up);
+        }
+        next.place = rise.checked_middle(&roof, &front, position, up).ok_or_else(|| {
+            let side = plan.side_id(side);
+            let length = rise.length_up();
+            let id = next.id;
+            with_distance(CommandError::Refused(Message::new(
+                format!("At these distances, dormer {id} does not lie on roof side {side}. The slope is at most {length:.0} mm long."),
+                format!("Bei diesen Abständen liegt Gaube {id} nicht auf Dachseite {side}. Die Dachschräge ist höchstens {length:.0} mm lang."),
+            )), kept_up)
+        })?;
     } else if known.is_none() {
         return Err(bad(
             "from",
@@ -1156,7 +1169,19 @@ fn dormer(
         }
         _ => {}
     }
-    Ok(next)
+    Ok((next, kept_up))
+}
+
+fn with_distance(mut error: CommandError, kept: Option<f64>) -> CommandError {
+    if let (CommandError::Refused(why), Some(up)) = (&mut error, kept) {
+        why.en += &format!(
+            " The distance up the slope from the eaves was kept at {up:.0} mm. Give a different distance with `up`."
+        );
+        why.de += &format!(
+            " Der Abstand von der Traufe in der Dachschräge blieb bei {up:.0} mm. Mit „traufabstand“ einen anderen Abstand angeben."
+        );
+    }
+    error
 }
 
 impl Session {
@@ -1187,14 +1212,14 @@ impl Session {
                 }
                 let place = plan.dormers.iter().position(|d| Some(d.id) == number);
                 let known = place.and_then(|place| plan.dormers.get(place));
-                let next = dormer(plan, known, named, args)?;
+                let (next, kept_up) = dormer(plan, known, named, args)?;
                 done = next.id;
                 match place.and_then(|place| plan.dormers.get_mut(place)) {
                     Some(slot) => *slot = next,
                     None => plan.dormers.push(next),
                 }
                 // Without timbers nothing else would say that it does not fit.
-                has_room(plan, Gap::Dormer(done))
+                has_room(plan, Gap::Dormer(done)).map_err(|why| with_distance(why, kept_up))
             })?;
             Ok(json!({ "dormer": done, "roof": home }))
         })

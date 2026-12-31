@@ -179,6 +179,30 @@ fn a_line_goes_along_with_its_view_and_with_the_whole_building() {
 }
 
 #[test]
+fn a_note_in_the_second_section_uses_its_own_plane() {
+    let (mut s, _) = Fake::session();
+    for (y, z) in [(200, 3000), (2000, 2400)] {
+        let post = json!({"start":[0,y,0],"end":[0,y,z],"width":400,"height":400,"up":[0,1,0]});
+        run(&mut s, "beam.create", post);
+    }
+    let cut = json!({"at":[0,1000,0],"toward":[0,-1,0]});
+    let plan = json!({"views":["top"],"section":cut,"paper":"a1"});
+    run(&mut s, "drawing.new", plan);
+    run(&mut s, "drawing.edit", json!({"drawing":1,"scale":20}));
+    let second = json!({"drawing":1,"view":"section","at":[500,0,0],"toward":[1,0,0]});
+    run(&mut s, "drawing.view_add", second);
+    let note = json!({"drawing":1,"view":"s2/cut","at":[400,2000,2400],
+        "through":[400,2300,2100],"text":"{part} {length}"});
+    run(&mut s, "drawing.note", note);
+    let find = json!({"drawing":1,"find":"own/1"});
+    let things = run(&mut s, "drawing.things", find).value;
+    let note = &things["things"][0];
+    // Looking along X, the top corner reads (Y,Z), not (X,Z) on the taller post.
+    assert_eq!(note["text"], "#2 2400");
+    assert_eq!(note["values"]["at"], json!([2000.0, 2400.0]));
+}
+
+#[test]
 fn a_note_points_at_its_part_and_says_what_that_is() {
     let (mut session, _) = Fake::session();
     let (posts, _) = plan(&mut session, &json!(["front"]));

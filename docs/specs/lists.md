@@ -52,7 +52,7 @@ There is no tick for the chosen parts: a click on a row chooses its parts, and t
 **One table for each** (`list.export` with `each`; `docs/specs/workflows.md`, 3.9 and 3.14). One run writes a table for every `storey`, every `group` or
 every saved `view`, in any list but those of the rooms and the loads, which refuse it.
 
-- **Files:** `.xlsx` gives one file with a sheet for each table, `.pdf` one with pages for each. Anything else gives a CSV file for each, `<stem>-<name>.<ending>`, and the name that was
+- **Files:** `.xlsx` gives one file with a sheet for each table, `.pdf` one with pages for each. `.csv` gives a CSV file for each, `<stem>-<name>.<ending>`, and the name that was
   given is not written itself. A file with such a name is replaced, as the chosen one is. Signs that a file or a sheet cannot have in its name are replaced or left out, and of
   two equal names the second gets ` (2)`; case does not count. A message names the files; the answer has `files` and `tables`.
 - **Above the headings,** below the project, each table says what it is about: `Storey: EG`.
@@ -305,7 +305,7 @@ add up; rows of kind data or subtotal; a totals row) feeds the writers. The old 
 converts into it.
 
 - **CSV:** as before (separator, decimal sign, BOM). Text that could be taken for a formula gets an
-  apostrophe.
+  apostrophe, also behind `,` `;` a tab or a line break inside it (there `+` and `-` only if the piece holds `(`, `|` or `!`, so `EG, +2,80 m` stays). Text with one of these or a quote stands in quotes.
 - **xlsx:** numbers are numbers with a number format of their decimals, one header row (bold, bottom
   line), frozen below it, column widths from heading and content, subtotal and total rows as formulas
   with the computed value stored. Text is always a string cell, so `=1+1`, `+x`, `-x` and `@x` stay

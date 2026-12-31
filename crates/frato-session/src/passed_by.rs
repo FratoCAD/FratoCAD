@@ -162,6 +162,7 @@ pub(crate) fn keep_rows(
                 title.1, loss.de
             ),
         ));
+        doc.receipts.named(notes, [joint.id]);
     }
     for (id, by) in kept.moved {
         let Some(joint) = doc.model.joint(id) else {

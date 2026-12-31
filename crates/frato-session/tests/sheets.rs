@@ -238,6 +238,14 @@ fn the_drawing_list_says_of_each_drawing_whether_it_is_there_and_right() {
         gone.map(|row| (row.2, row.3)),
         Some(("0".into(), "veraltet".into()))
     );
+    let ask = json!({"path":dir.path().join("again.pdf"), "only_stale":true});
+    let CommandError::Refused(note) = run_err(&mut session, "sheet.part", ask) else {
+        panic!()
+    };
+    assert!(
+        note.en.contains("no longer belong to production parts"),
+        "{note:?}"
+    );
 
     let path = dir.path().join("drawings.csv");
     let export = json!({"path": path, "layout": "drawings", "language": "en"});
@@ -1789,9 +1797,57 @@ fn a_plan_keeps_its_title_and_only_those_of_a_batch_follow_the_name() {
 }
 
 #[test]
+fn a_reprint_names_the_new_number_after_an_equal_beam_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = Fake::session();
+    let [first, _, _] =
+        [0., 500., 1000.].map(|y| beam(&mut s, [0., y, 0.], [2400., y, 0.], 80., 160.));
+    run(&mut s, "list.number", json!({}));
+    run(
+        &mut s,
+        "sheet.part",
+        json!({"path":dir.path().join("all.pdf")}),
+    );
+    // Number 1 now stands for two instead of three. The 2700 beam gets number 2, never printed.
+    run(
+        &mut s,
+        "edit.attributes",
+        json!({"elements":[first],"length":2700}),
+    );
+    run(&mut s, "list.number", json!({}));
+    let ask = json!({"path":dir.path().join("again.pdf"),"only_stale":true});
+    let out = run(&mut s, "sheet.part", ask.clone());
+    assert_eq!(sheets_of(&out).len(), 1);
+    assert_eq!(sheets_of(&out)[0]["number"], 1);
+    assert!(
+        out.notes
+            .iter()
+            .any(|m| m.en.contains("1 production part has no sheet: 2.")),
+        "{:?}",
+        out.notes
+    );
+    assert!(out.details.iter().any(|m| m.de.contains("Ohne Blatt: 2.")));
+    let CommandError::Refused(note) = run_err(&mut s, "sheet.part", ask) else {
+        panic!()
+    };
+    assert!(
+        note.de.contains("1 Fertigungsteil hat kein Blatt: 2."),
+        "{note:?}"
+    );
+}
+
+#[test]
 fn only_what_is_out_of_date_is_printed_anew() {
     let dir = tempfile::tempdir().unwrap();
     let (mut session, _) = Fake::session();
+    // A fourth number has never had a sheet. It must not be issued with the corrections.
+    beam(
+        &mut session,
+        [0., 1400., 0.],
+        [4000., 1400., 0.],
+        100.,
+        200.,
+    );
     let long = beam(
         &mut session,
         [0.0, 0.0, 0.0],
@@ -1827,7 +1883,7 @@ fn only_what_is_out_of_date_is_printed_anew() {
     run(
         &mut session,
         "sheet.part",
-        json!({"path": path("e.pdf"), "only_stale":true}),
+        json!({"path": path("e.pdf"), "elements":[long, short, extra]}),
     );
     assert!(!session.exports().last().unwrap().stale);
     let renew = json!({"path": path("r.svg")});
@@ -1842,6 +1898,14 @@ fn only_what_is_out_of_date_is_printed_anew() {
     let grown = json!({"elements": [short], "length": 2400});
     run(&mut session, "edit.attributes", grown);
     run(&mut session, "edit.delete", json!({"elements": [extra]}));
+    // Nor is an unnumbered new beam a correction.
+    beam(
+        &mut session,
+        [0., 1800., 0.],
+        [5000., 1800., 0.],
+        100.,
+        200.,
+    );
     let before = session.document().undo;
     let out = run(&mut session, "sheet.renew", renew.clone());
     let names: Vec<&Value> = plans_of(&out).iter().map(|plan| &plan["name"]).collect();
@@ -1853,10 +1917,17 @@ fn only_what_is_out_of_date_is_printed_anew() {
     let out = run(&mut session, "sheet.part", parts);
     assert_eq!(out.value["sheets"].as_array().unwrap().len(), 1);
     assert_eq!(out.value["sheets"][0]["elements"], json!([short]));
+    assert_eq!(pages(&std::fs::read(path("t.pdf")).unwrap()), 1);
+    assert!(
+        out.notes
+            .iter()
+            .any(|note| note.en.contains("1 out-of-date sheet")
+                && note.de.contains("1 veraltetes Blatt"))
+    );
     let rows = session.exports();
     let partial = rows.last().unwrap();
     assert!(partial.stale && partial.values.get("only_stale").is_none());
-    assert_eq!(partial.missing_plans.len(), 1);
+    assert_eq!(partial.missing_plans.len(), 3); // current, never printed, unnumbered
 
     let check = run(&mut session, "sheet.check", json!({})).value;
     assert_eq!(check["plans_out_of_date"], json!([]));

@@ -1037,6 +1037,144 @@ fn walls_that_touch_belong_together_and_part_again() {
     assert!(matches!(error, CommandError::NotAvailable(_)));
 }
 
+#[test]
+fn the_gap_follows_the_partition_end_not_the_number_of_the_cross_wall() {
+    // At x=3480 both faces have receded by 480/20 = 24 mm (23.97 normal).
+    // Beyond the step the new face is 6300 - 6000 = 300 mm from the end.
+    for (corners, bottom, top, dx, expected) in [
+        (
+            vec![[0., 0.], [6000., -300.], [6000., 4300.], [0., 4000.]],
+            -150.,
+            4150.,
+            480,
+            vec![
+                "24 mm gap at the start to Wall 1",
+                "24 mm gap at the end to Wall 3",
+            ],
+        ),
+        (
+            vec![
+                [0., 0.],
+                [8000., 0.],
+                [8000., 6300.],
+                [4000., 6300.],
+                [4000., 6000.],
+                [0., 6000.],
+            ],
+            0.,
+            6000.,
+            2000,
+            vec!["300 mm gap at the end to Wall 3"],
+        ),
+    ] {
+        let (mut s, _) = Fake::session();
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            wall(
+                &mut s,
+                *a,
+                *b,
+                json!({"layers":"platte 15; ständer 160; platte 15"}),
+            );
+        }
+        let id = wall(
+            &mut s,
+            [3000., bottom],
+            [3000., top],
+            json!({"layers":"platte 10; ständer 80; platte 10"}),
+        );
+        let ids = elements_of(&s, id);
+        let notes = run(&mut s, "modify.move", json!({"elements":ids,"by":[dx,0,0]})).notes;
+        let gaps: Vec<_> = notes.iter().filter(|n| n.en.contains("gap")).collect();
+        assert_eq!(gaps.len(), expected.len(), "{notes:?}");
+        for words in expected {
+            assert!(gaps.iter().any(|n| n.en.contains(words)), "{notes:?}");
+        }
+    }
+}
+
+#[test]
+fn moving_a_partition_names_the_gap_at_its_start_or_end() {
+    // The north face rises 1 in 20. At x = 3000 it meets the partition at y = 4150.
+    // Moving east by 100 leaves 5 / sqrt(1 + .05²) mm (still closed), by 480
+    // leaves 24 / sqrt(1 + .05²) mm. In either direction the body is east of its line.
+    for (reverse, en, de) in [(false, "end", "Ende"), (true, "start", "Anfang")] {
+        let (mut s, _) = Fake::session();
+        let corners = [[0., 0.], [6000., 0.], [6000., 4300.], [0., 4000.]];
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            wall(
+                &mut s,
+                *a,
+                *b,
+                json!({"layers": "platte 15; ständer 160; platte 15"}),
+            );
+        }
+        let mut line = [[3000., 0.], [3000., 4150.]];
+        if reverse {
+            line.reverse();
+        }
+        let [a, b] = line;
+        let side = if reverse { "left" } else { "right" };
+        let id = wall(
+            &mut s,
+            a,
+            b,
+            json!({"side": side, "layers": "platte 10; ständer 80; platte 10"}),
+        );
+        // Along the north face (100 east, 5 north) the gap stays the same.
+        // Back 100 west it narrows by nearly 5; east again it widens back to 24.
+        for (dx, dy, warn) in [
+            (100, 0, false),
+            (380, 0, true),
+            (1, 0, false), // 0.05 mm is rounding, not a new warning.
+            (-1, 0, false),
+            (100, 5, false),
+            (-100, -5, false),
+            (-100, 0, false),
+            (100, 0, true),
+        ] {
+            let ids = elements_of(&s, id);
+            let moved = run(
+                &mut s,
+                "modify.move",
+                json!({"elements": ids, "by": [dx, dy, 0]}),
+            );
+            let note = moved.notes.iter().find(|m| m.en.contains("gap"));
+            assert_eq!(note.is_some(), warn, "{dx}, {dy}: {:?}", moved.notes);
+            if let Some(m) = note {
+                for word in [
+                    "Wall 5",
+                    "Wall 3",
+                    "24 mm",
+                    en,
+                    "walldata 5",
+                    "floor",
+                    "ceiling",
+                ] {
+                    assert!(m.en.contains(word), "{m:?}");
+                }
+                for word in [
+                    "Wand 5",
+                    "Wand 3",
+                    "24 mm",
+                    de,
+                    "wanddaten 5",
+                    "Boden",
+                    "Decke",
+                ] {
+                    assert!(m.de.contains(word), "{m:?}");
+                }
+            }
+        }
+        let point = if reverse { "start" } else { "end" };
+        run(
+            &mut s,
+            "wall.edit",
+            json!({"wall": id, (point): [3480, 4174, 0]}),
+        );
+        assert_eq!(run(&mut s, "room.name", json!({})).value["gaps"], json!([]));
+    }
+}
+
 /// Walls 1 to 4 of 8 m by 6 m with their bodies outside, the inner wall 5 at x = 3000, a window in each of
 /// the walls 1, 2 and 3, or fewer walls. One of them changes, and the whole drawing is then what it would be if
 /// it had been drawn like that.

@@ -12,7 +12,7 @@ use crate::division::Cells;
 use crate::error::{FloorError, Result};
 use crate::joists::{Layout, SHORTEST, Timber};
 use crate::output::{Role, Spliced};
-use crate::plan::{Floor, JoistRules, MAX_PARTS, PieceJoint};
+use crate::plan::{Floor, JoistRules, MAX_PARTS, PieceJoint, Support};
 
 /// What joists lie on, as the keys of the parts name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +50,29 @@ pub(crate) struct Wall {
     left: f64,
     right: f64,
     pub is_on_top: bool,
+}
+
+impl Support {
+    /// A floor can end at the inner face. Allow the same millimetre at
+    /// either end and on either side, but not a whole half-width beyond an end.
+    pub fn meets_floor(&self, corners: &[DVec2], beside: bool) -> bool {
+        let length = self.from.distance(self.to);
+        if self.width <= 0.0 || length <= 1.0 {
+            return false;
+        }
+        let along = (self.to - self.from) / length;
+        let (middle, width) = if beside {
+            (
+                self.from + along.perp() * ((self.left - self.right) / 2.0),
+                self.left + self.right,
+            )
+        } else {
+            (self.from, self.width)
+        };
+        crate::floor_over(corners, middle, along, width + 2.0)
+            .iter()
+            .any(|[lo, hi]| *lo < length + 1.0 && *hi > -1.0)
+    }
 }
 
 pub(crate) fn walls(floor: &Floor, place: &Place) -> Vec<Wall> {

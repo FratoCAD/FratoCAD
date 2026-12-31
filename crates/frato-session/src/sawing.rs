@@ -102,6 +102,7 @@ pub(crate) struct Sawn {
     /// The first one has the number of the whole element.
     pub(crate) pieces: Vec<ElementId>,
     pub(crate) notes: Vec<Message>,
+    pub(crate) receipts: crate::commands::Receipts,
 }
 
 /// A piece as it is sawn out of the whole element, whose frame everything is given in but the element itself.
@@ -412,6 +413,7 @@ pub(crate) fn saw(
         mut model,
         pieces,
         mut notes,
+        receipts,
     } = done;
     let both = |other: ElementId| {
         if other == id {
@@ -425,6 +427,7 @@ pub(crate) fn saw(
         model,
         pieces,
         notes,
+        receipts,
     }))
 }
 
@@ -598,11 +601,12 @@ impl Whole<'_> {
         };
         let mut notes = Vec::new();
         let mut refusal = None;
+        let mut receipts = crate::commands::Receipts::default();
         for joint in joints_at_one_place(self.before) {
             if !joint.elements().contains(&self.id) {
                 continue;
             }
-            match self.placed(&model, joint, &halves) {
+            match self.placed(&model, joint, &halves, &mut receipts) {
                 Ok((next, own)) => {
                     model = next;
                     notes.extend(own);
@@ -631,6 +635,7 @@ impl Whole<'_> {
             model,
             pieces: ids,
             notes,
+            receipts,
         };
         Ok((Divided { sawn, refusal }, halves))
     }
@@ -641,6 +646,7 @@ impl Whole<'_> {
         model: &Model,
         joint: &Joint,
         halves: &Halves,
+        receipts: &mut crate::commands::Receipts,
     ) -> Result<(Model, Vec<Message>), Message> {
         let hit = halves.hit(joint.id);
         let is_lost = !hit.contains(&true) && self.takes(joint.id, self.id);
@@ -681,7 +687,11 @@ impl Whole<'_> {
                         let next = joint.params.clone();
                         model.replace_joint(joint.id, next).map_err(wrong)?;
                     }
-                    return Ok((model, vec![gone_note(joint.id)]));
+                    let notes = vec![gone_note(joint.id)];
+                    if is_empty {
+                        receipts.named(&notes, [joint.id]);
+                    }
+                    return Ok((model, notes));
                 }
                 let notes = share_list(self.before, &mut model, &joint, &[halves]);
                 let mut notes = notes.map_err(wrong)?;
@@ -706,6 +716,7 @@ impl Whole<'_> {
                         JointParams::PlaneCut(_) => needless_note(joint.id),
                         _ => gone_note(joint.id),
                     };
+                    receipts.named(std::slice::from_ref(&note), [joint.id]);
                     return Ok((model, vec![note]));
                 }
                 let mut notes = Vec::new();
@@ -728,7 +739,7 @@ impl Whole<'_> {
                 }
                 Ok((model, notes))
             }
-            _ => self.connected(model, joint, halves, &hit),
+            _ => self.connected(model, joint, halves, &hit, receipts),
         }
     }
 
@@ -739,6 +750,7 @@ impl Whole<'_> {
         joint: &Joint,
         halves: &Halves,
         hit: &[bool],
+        receipts: &mut crate::commands::Receipts,
     ) -> Result<(Model, Vec<Message>), Message> {
         let pieces = || halves.pieces.iter().zip(hit);
         let at: Vec<&Half> = pieces().filter(|(_, h)| **h).map(|(p, _)| p).collect();
@@ -804,6 +816,7 @@ impl Whole<'_> {
                     joint.id
                 ),
             ));
+            receipts.named(&notes, [joint.id]);
         } else if let Some(piece) = at.first().copied().or(halves.pieces.first()) {
             let own = own_joint(joint, self.id, piece);
             model.rename_joint(own).map_err(|error| said(&error))?;

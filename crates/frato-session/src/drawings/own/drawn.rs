@@ -336,14 +336,14 @@ impl Drawn<'_> {
         }
     }
 
-    /// As it is drawn in the view of the scene, with its points moved along by `shift`, or why it sleeps.
+    /// Picks use the scene's local key, but the planes of the sheet need the full view key.
     pub(in crate::drawings) fn now(
         &self,
         scene: Scene<'_>,
+        view: &str,
         shift: DVec2,
         around: &Around<'_>,
     ) -> Result<OwnContent, Away> {
-        let view = scene.view;
         let place = |at: &At| DVec2::from_array(*at) + shift;
         let places = |points: &[At]| points.iter().map(place).collect::<Vec<DVec2>>();
         Ok(match self {

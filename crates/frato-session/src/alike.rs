@@ -298,6 +298,64 @@ impl Session {
     }
 }
 
+/// Match the *old target* timbers to their successors. The copy report
+/// starts at the source instead, whose members may have changed.
+fn pair_parts(
+    before: &Model,
+    after: &Model,
+    other: &Other,
+    from: ElementId,
+    pairs: &BTreeMap<ElementId, ElementId>,
+    parts: &mut BTreeMap<ElementId, ElementId>,
+) {
+    if let Some(copy) = pairs.get(&from) {
+        parts.insert(other.at, *copy);
+    }
+    let mut free: BTreeSet<_> = pairs
+        .iter()
+        .filter(|(id, _)| **id != from)
+        .map(|(_, copy)| *copy)
+        .collect();
+    for id in other.old.iter().filter(|id| **id != other.at) {
+        let Some(old) = before.element(*id) else {
+            continue;
+        };
+        let mut here = free.iter().copied().filter(|copy| {
+            after.element(*copy).is_some_and(|new| {
+                discriminant(&old.kind) == discriminant(&new.kind)
+                    && crate::handwork::same_frame(&old.frame, &new.frame)
+            })
+        });
+        if let (Some(copy), None) = (here.next(), here.next()) {
+            parts.insert(*id, copy);
+            free.remove(&copy);
+        }
+    }
+}
+
+/// A replacement must actually have been built, including any partner
+/// outside the assembly. One new job cannot stand for two old ones.
+fn carried(doc: &mut Doc, before: &Model, parts: &BTreeMap<ElementId, ElementId>) {
+    let mut fresh = BTreeMap::<_, Vec<_>>::new();
+    for new in doc.model.joints().filter(|j| before.joint(j.id).is_none()) {
+        fresh.entry(new.elements()).or_default().push(new);
+    }
+    for old in before.joints().filter(|j| doc.model.joint(j.id).is_none()) {
+        let mapped = old.remapped(&|id| parts.get(&id).copied().unwrap_or(id));
+        let Some(candidates) = fresh.get_mut(&mapped.elements()) else {
+            continue;
+        };
+        let same = candidates.iter().position(|new| {
+            mapped.enabled == new.enabled
+                && mapped.pieces == new.pieces
+                && crate::handwork::alike(&mapped.params, &new.params)
+        });
+        if let Some(at) = same {
+            doc.receipts.replace(old.id, candidates.swap_remove(at).id);
+        }
+    }
+}
+
 fn replace(
     doc: &mut Doc,
     from: ElementId,
@@ -322,14 +380,17 @@ fn replace(
     finish_copies(doc, &copies, &motions, outcome)?;
     let (owner, _) = doc.assemblies.owners();
     let source = element(&before, from)?;
+    let mut parts = BTreeMap::new();
     for (other, pairs) in others.iter().zip(copies.elements.chunks(ids.len().max(1))) {
         keep_groups(&mut doc.model, (source, element(&before, other.at)?), pairs)?;
         let pairs: BTreeMap<ElementId, ElementId> = pairs.iter().copied().collect();
+        pair_parts(&before, &doc.model, other, from, &pairs, &mut parts);
         let new = pairs.get(&from).and_then(|copy| owner.get(copy)).copied();
         if let Some(new) = new {
             doc.assemblies.take_contents(other.assembly, new)?;
         }
     }
+    carried(doc, &before, &parts);
     let new: BTreeSet<ElementId> = copies.elements.iter().map(|(_, copy)| *copy).collect();
     let (count, gone, made) = (others.len(), old.len(), new.len());
     outcome.notes.push(Message::new(

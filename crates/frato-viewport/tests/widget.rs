@@ -9,6 +9,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
 use egui_kittest::wgpu::create_render_state;
 use egui_wgpu::{RenderState, RendererOptions, WgpuSetupCreateNew};
 use frato_geom::{Aabb, DVec2, DVec3, Frame};
+use frato_viewport::gpu::with_windows_compiler;
 use frato_viewport::primitives::{box_mesh, cylinder_mesh};
 use frato_viewport::{
     Aid, AidShape, Camera, Dimension, DisplayMode, Highlight, Language, LockDirection, Marker,
@@ -134,7 +135,8 @@ impl Desk {
         // Devices that are opened and closed at the same time have hung in the driver.
         let mut gpu = GPU.lock().unwrap_or_else(PoisonError::into_inner);
         if gpu.is_none() {
-            let setup = WgpuSetupCreateNew::without_display_handle();
+            let mut setup = WgpuSetupCreateNew::without_display_handle();
+            setup.instance_descriptor = with_windows_compiler(setup.instance_descriptor);
             *gpu = Some(create_render_state(
                 setup.into(),
                 RendererOptions::default(),

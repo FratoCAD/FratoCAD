@@ -89,6 +89,8 @@ pub(crate) fn go(
             format!("Notches made by hand that nothing reaches into any more are gone; undo brings them back: {en}"),
             format!("Ausklinkungen von Hand, in die kein Holz mehr reicht, sind entfallen; Rückgängig holt sie zurück: {de}"),
         ));
+        let named = gone.iter().take(MOST_NAMED + MOST_NUMBERS);
+        doc.receipts.named(notes, named.map(|(id, _)| *id));
     }
     if !fewer.is_empty() {
         let [en, de] = listed(&doc.model, &fewer);

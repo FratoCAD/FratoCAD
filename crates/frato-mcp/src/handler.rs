@@ -38,6 +38,8 @@ pub struct McpConfig {
     pub of_settings: Vec<(&'static str, &'static str)>,
     /// The folders that agents may read from and write to. The default allows none.
     pub paths: PathPolicy,
+    /// Window only: replace static grants by the current drawing folder at execution time.
+    pub follow_drawing: bool,
     /// Produces pictures of the model. Without it there is no `picture` tool.
     pub picture: Option<Arc<dyn PictureSource>>,
     /// How long a request may wait for the application and run.
@@ -52,6 +54,7 @@ impl McpConfig {
             specs,
             of_settings: Vec::new(),
             paths: PathPolicy::none(),
+            follow_drawing: false,
             picture: None,
             request_timeout: Duration::from_secs(30),
             max_batch: 100,
@@ -63,6 +66,7 @@ struct Inner {
     client: HostClient,
     catalog: Catalog,
     paths: PathPolicy,
+    follow_drawing: bool,
     picture: Option<Arc<dyn PictureSource>>,
     timeout: Duration,
     max_batch: usize,
@@ -258,12 +262,18 @@ impl FratoHandler {
         let catalog = Catalog::with_settings(&config.specs, &config.of_settings);
         let mut tools = builtin_tools(config.picture.as_ref(), config.max_batch);
         tools.extend(catalog.tools().iter().cloned());
-        let instructions = guide::instructions(&catalog, &config.paths, config.picture.is_some());
+        let instructions = guide::instructions(
+            &catalog,
+            &config.paths,
+            config.picture.is_some(),
+            config.follow_drawing,
+        );
         Self {
             inner: Arc::new(Inner {
                 client,
                 catalog,
                 paths: config.paths,
+                follow_drawing: config.follow_drawing,
                 picture: config.picture,
                 timeout: config.request_timeout,
                 max_batch: config.max_batch.max(1),
@@ -311,6 +321,10 @@ impl FratoHandler {
         let Some(spec) = self.inner.catalog.spec_for(id).copied() else {
             return Err(unknown(&self.inner.catalog, id));
         };
+        // In a window even queued calls must use the folder when served, not when queued.
+        if self.inner.follow_drawing {
+            return Ok(params);
+        }
         let paths = self.inner.paths.clone();
         let joined =
             tokio::task::spawn_blocking(move || prepare_params(&spec, params, &paths)).await;
@@ -338,16 +352,19 @@ impl FratoHandler {
             Err(failure) => return failure.result(spec.id),
         };
         let command = spec.id;
-        let paths = self.inner.paths.clone();
+        let inner = self.inner.clone();
         let ran = self
             .on_host(ct, move |host| {
+                let (_, paths) = inner.scope(host);
+                let params = inner.check_current(command, params, &paths)?;
                 let result = paths.during(|| host.execute(command, &params));
-                (result, host.document().revision)
+                Ok::<_, ToolFailure>((result, host.document().revision))
             })
             .await;
         match ran {
-            Ok((Ok(outcome), revision)) => results::success(spec.id, &outcome, Some(revision)),
-            Ok((Err(error), _)) => {
+            Ok(Err(failure)) => failure.result(spec.id),
+            Ok(Ok((Ok(outcome), revision))) => results::success(spec.id, &outcome, Some(revision)),
+            Ok(Ok((Err(error), _))) => {
                 command_failure(&error, &self.inner.catalog.similar(spec.id)).result(spec.id)
             }
             Err(error) => bridge_failure(&error).result(spec.id),
@@ -429,12 +446,29 @@ impl FratoHandler {
             }
         }
         let total = prepared.len();
-        let paths = self.inner.paths.clone();
+        let inner = self.inner.clone();
         let ran = self
             .on_host(ct, move |host| {
+                let (folder, paths) = inner.scope(host);
+                if inner.follow_drawing {
+                    for (index, (id, params)) in prepared.iter_mut().enumerate() {
+                        *params = inner.check_current(id, params.take(), &paths).map_err(|mut failure| {
+                            failure.message = format!("{} (entry {}; nothing was run)", failure.message, index + 1);
+                            failure
+                        })?;
+                    }
+                }
                 let mut done: Vec<(&'static str, Outcome)> = Vec::new();
                 let mut stop: Option<(usize, &'static str, CommandError)> = None;
                 for (index, (id, params)) in prepared.iter().enumerate() {
+                    // A save or open in this batch may have changed both file and catalogue access.
+                    if inner.follow_drawing && host.drawing_folder() != folder {
+                        stop = Some((index, id, CommandError::Refused(frato_command::Message::new(
+                            "The drawing folder changed. Send the remaining commands again.",
+                            "Der Zeichnungsordner hat sich geändert. Sende die restlichen Befehle erneut.",
+                        ))));
+                        break;
+                    }
                     match paths.during(|| host.execute(id, params)) {
                         Ok(outcome) => done.push((id, outcome)),
                         Err(error) => {
@@ -443,11 +477,12 @@ impl FratoHandler {
                         }
                     }
                 }
-                (done, stop, host.document().revision)
+                Ok::<_, ToolFailure>((done, stop, host.document().revision))
             })
             .await;
         let (done, stop, revision) = match ran {
-            Ok(value) => value,
+            Ok(Ok(value)) => value,
+            Ok(Err(failure)) => return fail(failure),
             Err(error) => return fail(bridge_failure(&error)),
         };
         let mut created = Vec::new();
@@ -808,6 +843,38 @@ fn only_keys(arguments: &Map<String, Value>, allowed: &[&str]) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+impl Inner {
+    fn scope(
+        &self,
+        host: &dyn frato_command::CommandHost,
+    ) -> (Option<std::path::PathBuf>, PathPolicy) {
+        if !self.follow_drawing {
+            return (None, self.paths.clone());
+        }
+        let folder = host.drawing_folder();
+        let paths = folder
+            .as_ref()
+            .map_or_else(PathPolicy::none, |dir| PathPolicy::none().allow_write(dir));
+        (folder, paths)
+    }
+
+    fn check_current(
+        &self,
+        id: &str,
+        params: Value,
+        paths: &PathPolicy,
+    ) -> Result<Value, ToolFailure> {
+        if !self.follow_drawing {
+            return Ok(params);
+        }
+        let spec = self
+            .catalog
+            .spec_for(id)
+            .ok_or_else(|| unknown(&self.catalog, id))?;
+        prepare_params(spec, params, paths)
+    }
 }
 
 fn prepare_params(

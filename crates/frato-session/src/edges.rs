@@ -181,7 +181,12 @@ pub(crate) fn divide(
 }
 
 /// Profiles that go on where another one ends become one, on a timber `length` long that was put together.
-pub(crate) fn join(model: &mut Model, id: ElementId, length: f64) -> Result<(), ModelError> {
+pub(crate) fn join(
+    model: &mut Model,
+    id: ElementId,
+    length: f64,
+    receipts: &mut crate::commands::Receipts,
+) -> Result<(), ModelError> {
     let own = |model: &Model| -> Vec<(Joint, EdgeProfile)> {
         let joints = model.joints().filter_map(|joint| match &joint.params {
             JointParams::EdgeProfile(p) if p.element == id => Some((joint.clone(), *p)),
@@ -199,6 +204,7 @@ pub(crate) fn join(model: &mut Model, id: ElementId, length: f64) -> Result<(), 
             *own = whole;
             model.replace_joint(kept, JointParams::EdgeProfile(whole))?;
             model.remove_joint(joint.id)?;
+            receipts.replace(joint.id, kept);
         }
     }
     Ok(())

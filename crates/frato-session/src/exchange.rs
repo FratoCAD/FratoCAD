@@ -293,20 +293,33 @@ impl Session {
         Ok(OnlyParts(only))
     }
 
-    /// The fasteners and plates that go into a file: with some of the parts, those that hold one of these, as in the view.
-    pub(crate) fn hardware_for(
+    /// One timber must pass every filter. Use the actual written parts, not
+    /// separate witnesses for selection, auxiliary status and a sound body.
+    pub(crate) fn hardware_for<T>(
         &self,
         args: &Args,
         with_auxiliary: bool,
-        only: &OnlyParts,
-    ) -> Result<Vec<FastenerItem>, CommandError> {
-        let mut items = match (args.flag("hardware"), with_auxiliary) {
-            (Some(false), _) => Vec::new(),
+        written: impl IntoIterator<Item = u64>,
+        row: impl Fn(FastenerItem, u64) -> T,
+    ) -> Result<Vec<T>, CommandError> {
+        let items = match (args.flag("hardware"), with_auxiliary) {
+            (Some(false), _) => return Ok(Vec::new()),
             (_, true) => self.fasteners()?,
             (_, false) => self.built_fasteners()?,
         };
-        items.retain(|item| item.elements.iter().any(|id| only.has(ElementId(*id))));
-        Ok(items)
+        let written: BTreeSet<_> = written.into_iter().collect();
+        let mut hardware = Vec::new();
+        let mut slots = HashMap::new();
+        for item in items {
+            // Keep the complete file's IFC order, including plates. A shaft's
+            // line alone would collide with its plate.
+            let slot = slots.entry(item.joint).or_insert(0_u64);
+            if item.elements.iter().any(|id| written.contains(id)) {
+                hardware.push(row(item, *slot));
+            }
+            *slot += 1;
+        }
+        Ok(hardware)
     }
 
     /// What the drawing is called in other programs.
@@ -342,6 +355,7 @@ impl Session {
         let mut unbored = HashMap::new();
         let mut bores = 0;
         let mut included = Vec::new();
+        let mut written = Vec::new();
         for planned in plan.parts.iter().filter(|part| only.has(part.id)) {
             let element = doc.model.element(planned.id);
             if !with_auxiliary && element.is_some() && !doc.is_built(planned.id, &bought) {
@@ -390,6 +404,7 @@ impl Session {
                 name = first.map_or_else(|| planned.id.code(), |(name, _)| String::clone(name));
             }
             names.push((name, number.map_or_else(String::new, |n| n.to_string())));
+            written.push(planned.id.0);
             solids.push((done, element.frame, like));
         }
         let missing = self.missing_solids("STEP", &lacking);
@@ -403,7 +418,7 @@ impl Session {
         }
         need_some(names.len(), out)?;
         let parts = names.len();
-        let hardware = self.hardware_for(args, with_auxiliary, &only)?;
+        let hardware = self.hardware_for(args, with_auxiliary, written, |item, _| item)?;
         let steel = steel(&hardware, geometry.as_ref(), self.csv.language);
         let steel_items = steel.solids.iter().map(|(name, solid, frame)| StepItem {
             name,
@@ -660,11 +675,10 @@ impl Session {
             &mut rows,
             &mut wholes,
         );
-        let hardware: Vec<ExportHardware> = self
-            .hardware_for(args, with_auxiliary, &only)?
-            .iter()
-            .map(|item| hardware_row(item, self.csv.language))
-            .collect();
+        let written = rows.iter().map(|row| row.id);
+        let hardware = self.hardware_for(args, with_auxiliary, written, |item, slot| {
+            hardware_row(&item, slot, self.csv.language)
+        })?;
         let mut bytes = Vec::new();
         export_ifc(&settings, &wholes, &rows, &hardware, &mut bytes).map_err(|error| {
             refused(
@@ -1265,7 +1279,7 @@ fn steel(hardware: &[FastenerItem], geometry: &dyn Geometry, language: Language)
     steel
 }
 
-fn hardware_row(item: &FastenerItem, language: Language) -> ExportHardware {
+fn hardware_row(item: &FastenerItem, slot: u64, language: Language) -> ExportHardware {
     let kind = match item.hardware {
         Hardware::Plate { .. } => HardwareKind::Plate,
         Hardware::Hanger { .. } => HardwareKind::Hanger,
@@ -1290,6 +1304,7 @@ fn hardware_row(item: &FastenerItem, language: Language) -> ExportHardware {
     let bodies = item.pieces.iter().flat_map(|piece| &piece.bodies);
     ExportHardware {
         joint: item.joint,
+        slot,
         name: name.unwrap_or_default(),
         kind,
         frame: item.frame,

@@ -57,7 +57,7 @@ pub(crate) fn short_bearings(sides: &Sides, layout: &Layout) -> Option<Note> {
             (is_missed && !is_carried(timber, hung, &walls)).then_some(0.0)
         });
         if let Some(least) = ends.reduce(f64::min)
-            && least < LEAST_BEARING - 0.5
+            && too_short(least)
         {
             short.push((f64::midpoint(timber.x[0], timber.x[1]), least));
         }
@@ -127,9 +127,7 @@ fn ends_at(timber: &Timber, is_low: bool, (from, to): (DVec2, DVec2)) -> bool {
     high - low > EPS && (is_at(low) || is_at(high))
 }
 
-/// How much of the joist lies on the walls at one end, along it and in the mean of its width, and whether one of them is in
-/// its line and not only beside it; none without a wall there.
-fn on_walls(timber: &Timber, is_low: bool, walls: &[&Wall]) -> Option<(f64, bool)> {
+fn ends(timber: &Timber) -> (Vec<DVec2>, Vec<DVec2>) {
     let [left, right] = timber.x;
     let line = |bound: &Bound, nearer: fn(f64, f64) -> f64| {
         let parts = [Some(0.0), bound.corner(), Some(1.0)];
@@ -139,7 +137,14 @@ fn on_walls(timber: &Timber, is_low: bool, walls: &[&Wall]) -> Option<(f64, bool
         });
         points.collect::<Vec<_>>()
     };
-    let (mut low, mut high) = (line(&timber.low, f64::max), line(&timber.high, f64::min));
+    (line(&timber.low, f64::max), line(&timber.high, f64::min))
+}
+
+/// How much of the joist lies on the walls at one end, along it and in the mean of its width, and whether one of them is in
+/// its line and not only beside it; none without a wall there.
+fn on_walls(timber: &Timber, is_low: bool, walls: &[&Wall]) -> Option<(f64, bool)> {
+    let [left, right] = timber.x;
+    let (mut low, mut high) = ends(timber);
     let end = if is_low { &low } else { &high };
     let middle = end.iter().sum::<DVec2>() / end.len().max(1) as f64;
     let near = walls.iter().filter(|wall| wall.is_near(middle, NEAR));
@@ -161,4 +166,24 @@ fn on_walls(timber: &Timber, is_low: bool, walls: &[&Wall]) -> Option<(f64, bool
     low.append(&mut high);
     let on = Field::new(&[low]).within(&studs).area() / (right - left).max(EPS);
     Some((on, is_met))
+}
+
+fn too_short(on: f64) -> bool {
+    on < LEAST_BEARING - 0.5
+}
+
+/// Does any joist have enough bearing here? Measure the same mean length
+/// as at a wall, including the cuts on slanted ends.
+pub(crate) fn carries(wall: &Wall, joists: &[Timber]) -> bool {
+    let studs = [wall.studs().to_vec()];
+    joists
+        .iter()
+        .filter(|t| !t.is_across && wall.is_in_line(t.x))
+        .any(|timber| {
+            let (mut low, high) = ends(timber);
+            low.extend(high.into_iter().rev());
+            let on =
+                Field::new(&[low]).within(&studs).area() / (timber.x[1] - timber.x[0]).max(EPS);
+            !too_short(on)
+        })
 }

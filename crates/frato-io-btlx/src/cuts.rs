@@ -25,28 +25,32 @@ use crate::step::step_notch;
 use crate::tenon::{into_face, tenon};
 use crate::wedge::{Rest, birds_mouth, double_cut};
 
-/// The processings of a part in the order of its joints. What has none goes into `left`.
+/// The processings in joint order, each with its source cut in the part.
+/// Several holes can have the same joint. What has none goes into `left`.
 pub(crate) fn processings(
     model: &Model,
     part: &Part,
     dims: &Dims,
     name: &str,
     left: &mut Left,
-) -> Vec<(Processing, JointId)> {
+) -> Vec<(Processing, usize)> {
     let mut out = Vec::new();
-    let mut by_joint: Vec<(JointId, Vec<Cut>)> = Vec::new();
-    for cut in &part.cuts {
+    let mut by_joint: Vec<(JointId, Vec<Cut>, Vec<usize>)> = Vec::new();
+    for (index, cut) in part.cuts.iter().enumerate() {
         let Ok(there) = dims.cut_in_part(&cut.cut) else {
             let why = missing(&Reason::Degenerate.text());
             left.add(kind(model.joint(cut.joint)), why, name);
             continue;
         };
-        match by_joint.iter_mut().find(|(j, _)| *j == cut.joint) {
-            Some((_, list)) => list.push(there),
-            None => by_joint.push((cut.joint, vec![there])),
+        match by_joint.iter_mut().find(|(j, ..)| *j == cut.joint) {
+            Some((_, list, indices)) => {
+                list.push(there);
+                indices.push(index);
+            }
+            None => by_joint.push((cut.joint, vec![there], vec![index])),
         }
     }
-    for (id, cuts) in by_joint {
+    for (id, cuts, indices) in by_joint {
         let joint = model.joint(id);
         // The only remaining operation of a sawn-off tongue can be its shoulder.
         let sawn = part
@@ -54,9 +58,10 @@ pub(crate) fn processings(
             .iter()
             .any(|i| i.joint == id && matches!(i.kind, IssueKind::SawnOff { .. }));
         if !sawn
+            && let Some(&first) = indices.first()
             && let Some(whole) = joint.and_then(|j| as_a_whole(model, part.element, j, dims, &cuts))
         {
-            out.extend(whole.into_iter().map(|p| (p, id)));
+            out.extend(whole.into_iter().map(|p| (p, first)));
             continue;
         }
         // Small curves come apart into pieces that could be written, but nobody mills a rounding stroke by stroke.
@@ -78,7 +83,7 @@ pub(crate) fn processings(
             _ => None,
         });
         let mut told: Vec<Reason> = Vec::new();
-        for cut in &cuts {
+        for (cut, index) in cuts.iter().zip(indices) {
             let found = match (cut, &planes) {
                 (Cut::Remove(Shape::Body { .. }), Some(piece)) => {
                     one_piece(dims, piece, None).map(|found| found.into_iter().collect())
@@ -104,7 +109,7 @@ pub(crate) fn processings(
                         );
                         left.add_at(kind(joint), why, name, Some(id.0));
                     }
-                    out.extend(found.into_iter().map(|p| (p, id)));
+                    out.extend(found.into_iter().map(|p| (p, index)));
                 }
                 Err(reason) if told.contains(&reason) => {}
                 Err(reason) => {

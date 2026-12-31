@@ -438,6 +438,25 @@ fn tapers_match_at_both_ends_of_the_finished_face() {
 }
 
 #[test]
+fn the_middle_size_cannot_join_two_parts_outside_tolerance() {
+    // 999.91 and 1000.09 differ by 0.18, even when both fit 1000.
+    // Change which one was drawn first and reverse the input order.
+    for [short, middle, long] in [[2, 1, 3], [3, 2, 1], [1, 3, 2]] {
+        let b = |id, len| part(id, "S", 100., 200., len, vec![]);
+        let mut parts = [b(short, 999.91), b(middle, 1000.), b(long, 1000.09)];
+        for _ in 0..2 {
+            let groups = identical_twins(&parts, &IdentitySettings::default()).unwrap();
+            let pair = groups.iter().find(|g| g.len() == 2).unwrap();
+            assert_eq!(groups.len(), 2);
+            assert_eq!(pair[0].id, short.min(middle));
+            assert_eq!(pair[0].frame, Frame::WORLD);
+            assert_eq!(pair[1].id, short.max(middle));
+            parts.reverse();
+        }
+    }
+}
+
+#[test]
 fn only_the_bore_in_the_blank_counts() {
     // A flat-ended vertical drill through 180 leaves a cap of 180-depth.
     // The low notch fixes the hand; turning end for end moves it too.
@@ -475,6 +494,37 @@ fn only_the_bore_in_the_blank_counts() {
         let numbers = number(&[a.clone(), b], &NumberingSettings::default()).unwrap();
         assert_eq!(numbers.number_of(1) == numbers.number_of(2), same, "{name}");
     }
+    // Across 20 mm, moving each end by 0.08 mm gives atan(0.16/20)
+    // = 0.458 degrees, though both ends are within 0.1 mm. A change of
+    // 0.09 mm on the radius means 0.18 mm at the drill size.
+    let thin = |id, x: f64, diameter, shift| {
+        let start = DVec3::new(x - shift, 50., 20.);
+        let frame = Frame::new(start, DVec3::Y, DVec3::new(20., 0., 2. * shift)).unwrap();
+        let drill = Shape::cylinder(frame, diameter / 2., 30.).unwrap();
+        part(id, "S", 100., 20., 1000., vec![Cut::Remove(drill)])
+    };
+    for (diameter, change, shift, count) in [
+        (16., 0.18, 0., 2),
+        (16., 0.1, 0., 1),
+        (6., 0., 0.08, 2),
+        (6., 0.09, 0.001, 1), // atan(0.002/20) = 0.0057 degrees
+    ] {
+        let pair = [
+            thin(1, 500., diameter, 0.),
+            thin(2, 500., diameter + change, shift),
+        ];
+        let groups = identical_groups(&pair, &IdentitySettings::default()).unwrap();
+        assert_eq!(groups.len(), count, "{change} {shift}");
+    }
+    // The narrowest hole is first by size, but midway in position.
+    // The outer two are 0.18 mm apart and cannot both join it.
+    let field = [
+        thin(1, 300., 6., 0.),
+        thin(2, 299.91, 6.02, 0.),
+        thin(3, 300.09, 6.04, 0.),
+    ];
+    let groups = identical_groups(&field, &IdentitySettings::default()).unwrap();
+    assert_eq!(groups, vec![vec![1, 2], vec![3]]);
     // At 45 degrees from vertical the last point of the disk clears the
     // bottom 8 mm after the centre. Stopping at the centre leaves a lip.
     let slant = |id, extra| {
@@ -886,6 +936,36 @@ fn sample_table() -> Table {
     }
 }
 
+/// Another program may separate at another sign than the file does.
+#[test]
+fn csv_text_is_quoted_and_guarded_for_every_separator() {
+    for (text, cell) in [
+        ("Sparren 1.2", "Sparren 1.2"),
+        ("a,b", "\"a,b\""),
+        ("a;b", "\"a;b\""),
+        ("a\tb", "\"a\tb\""),
+        ("a\nb", "\"a\nb\""),
+        ("a=1", "a=1"),
+        ("a,=1", "\"a,'=1\""),
+        ("a; @1;b", "\"a;' @1;b\""),
+        ("=1\t+f(2)", "\"'=1\t'+f(2)\""),
+        ("EG, +2,80 m", "\"EG, +2,80 m\""),
+        ("Riegel, -20 mm", "\"Riegel, -20 mm\""),
+    ] {
+        let table = Table {
+            rows: vec![vec![Cell::Text(text.into()), Cell::Empty, Cell::Empty]],
+            ..sample_table()
+        };
+        for (settings, end) in [
+            (CsvSettings::german(), ";;\r\n"),
+            (CsvSettings::international(), ",,\r\n"),
+        ] {
+            let file = String::from_utf8(to_csv(&table, &settings).unwrap()).unwrap();
+            assert!(file.contains(&format!("\r\n{cell}{end}")), "{file:?}");
+        }
+    }
+}
+
 #[test]
 fn csv_bytes_german_and_international() {
     let table = sample_table();
@@ -963,7 +1043,7 @@ fn csv_text_is_not_a_formula_but_numbers_stay_numbers() {
     assert_eq!(lines[2], "'+1");
     assert_eq!(lines[3], "'-1");
     assert_eq!(lines[4], "'@SUM(A1)");
-    assert_eq!(lines[5], "'\tx");
+    assert_eq!(lines[5], "\"'\tx\"");
     assert!(out.contains("\"'\rx\""));
     assert!(out.contains("'  =1"));
     assert!(out.contains("'=cmd|' /C calc'!A0"));

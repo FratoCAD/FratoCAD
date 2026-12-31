@@ -83,7 +83,9 @@ pub enum FloorError {
     GirderTurned(u32),
     #[error("girder {0} is lower than the joists that hang in it")]
     GirderLow(u32),
-    #[error("girder {0} has no room: it lies in a wall or beyond the edge of the floor")]
+    #[error(
+        "not enough room for girder {0} under the joists. Move the girder or a wall in its way"
+    )]
     GirderNowhere(u32),
     #[error("girder {girder} runs through opening {opening}")]
     GirderInOpening { girder: u32, opening: u32 },
@@ -285,7 +287,7 @@ impl FloorError {
                 "Der Unterzug {id} ist niedriger als die Balken, die darin hängen sollen."
             ),
             Self::GirderNowhere(id) => format!(
-                "Für den Unterzug {id} ist kein Platz: Er liegt in einer Wand oder außerhalb der Decke."
+                "Unter den Balken ist zu wenig Platz für Unterzug {id}. Den Unterzug oder die Wand in seinem Weg verschieben."
             ),
             Self::GirderInOpening { girder, opening } => {
                 format!("Der Unterzug {girder} läuft durch die Öffnung {opening}.")
@@ -326,6 +328,10 @@ pub enum Note {
     GirderEnds { girder: u32, ends: usize },
     /// A girder is longer than the longest joist, and nothing is under it on which pieces could meet.
     LongGirder(u32),
+    /// A stretch without sufficient bearing for any joist.
+    ShortGirderBearing(u32),
+    /// A line kept only to read an existing drawing.
+    NoGirderBearing(u32),
     /// It crosses an opening below the joists.
     GirderUnderOpening { girder: u32, opening: u32 },
     /// A divided floor also ends over these walls and girders, along the joists.

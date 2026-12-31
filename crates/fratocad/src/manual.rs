@@ -89,10 +89,17 @@ pub fn browse(address: &str) -> Result<(), Message> {
     })
 }
 
+/// A program that belongs to Windows, by its whole path.
+pub fn of_windows(program: &str) -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    Path::new(&windows).join(program)
+}
+
 #[cfg(windows)]
 fn start(path: &Path) -> std::io::Result<()> {
     // The shell of Windows picks the program for the file, as a double click does.
-    Command::new("explorer.exe").arg(path).spawn().map(drop)
+    let explorer = of_windows("explorer.exe");
+    Command::new(explorer).arg(path).spawn().map(drop)
 }
 
 #[cfg(not(windows))]

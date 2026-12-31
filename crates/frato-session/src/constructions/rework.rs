@@ -980,7 +980,7 @@ pub(crate) fn rework(
     notes.append(&mut new.notes);
     let place = notes.len();
     say_kept_cuts(&doc.model, &report.cuts.kept, notes);
-    say_lost_cuts(&doc.model, &report.cuts, notes);
+    say_lost_cuts(&doc.model, &report.cuts, notes, &mut doc.receipts);
 
     for id in &touched {
         doc.constructions.items.remove(id);
@@ -1013,7 +1013,7 @@ pub(crate) fn rework(
     let stay = go_with_pieces(&unchanged, doc)?;
     report.lost_joints.retain(|(id, ..)| !stay.contains(id));
     let mut lost = Vec::new();
-    report.say(&mut lost);
+    report.say(&mut lost, &mut doc.receipts);
     notes.splice(place..place, lost);
     keep_rows(&unchanged, doc, &stay, notes)?;
     fasten_new(&unchanged, before.iter().map(AsRef::as_ref), doc, notes);
@@ -1093,6 +1093,8 @@ struct Report {
     beside: BTreeSet<(usize, String, String)>,
     /// Parts that the recipe no longer has, with what somebody wrote on them or changed, in both languages.
     lost: Vec<(String, String)>,
+    /// Which entries in the mixed list above name a cut.
+    lost_cuts: Vec<(usize, JointId)>,
     /// The same of parts whose wall, roof, floor or stair is gone as a whole.
     deleted: Vec<(String, String)>,
     /// Joints made by hand that went with a part, the part, and what the other timbers lose.
@@ -1121,6 +1123,13 @@ fn named_within(
     words: impl ExactSizeIterator<Item = (String, String)>,
     room: usize,
 ) -> (String, String) {
+    named_counted(words, room).0
+}
+
+fn named_counted(
+    words: impl ExactSizeIterator<Item = (String, String)>,
+    room: usize,
+) -> ((String, String), usize) {
     let count = words.len();
     let (mut en, mut de) = (Vec::new(), Vec::new());
     let mut length = 0_usize;
@@ -1137,11 +1146,11 @@ fn named_within(
         en.push(format!("{more} more"));
         de.push(format!("{more} {}", plural(more, "weiteres", "weitere")));
     }
-    (en.join(", "), de.join(", "))
+    ((en.join(", "), de.join(", ")), count - more)
 }
 
 impl Report {
-    fn say(&self, notes: &mut Vec<Message>) {
+    fn say(&self, notes: &mut Vec<Message>, receipts: &mut crate::commands::Receipts) {
         notes.extend(self.edge_notes.iter().cloned());
         if !self.short_steps.is_empty() {
             let (en, de) = named(self.short_steps.iter().map(|(id, name)| {
@@ -1210,11 +1219,13 @@ impl Report {
             ));
         }
         if !self.lost.is_empty() {
-            let (en, de) = named_within(self.lost.iter().cloned(), ROOM);
+            let ((en, de), shown) = named_counted(self.lost.iter().cloned(), ROOM);
             notes.push(Message::new(
                 format!("Changed by hand, but no longer needed and removed: {en}"),
                 format!("Von Hand geändert, aber nicht mehr nötig und entfernt: {de}"),
             ));
+            let cuts = self.lost_cuts.iter().filter(|(index, _)| *index < shown);
+            receipts.named(notes, cuts.map(|(_, id)| *id));
         }
         if !self.deleted.is_empty() {
             let (en, de) = named_within(self.deleted.iter().cloned(), ROOM);
@@ -1234,6 +1245,8 @@ impl Report {
                 format!("Joints that went with their part: {en}"),
                 format!("Verbindungen, die mit ihrem Holz entfallen sind: {de}"),
             ));
+            let listed = self.lost_joints.iter().take(MOST_NAMED);
+            receipts.named(notes, listed.map(|(id, ..)| *id));
         }
         if !self.unheld.is_empty() {
             let names = self.unheld.iter();
@@ -1267,6 +1280,7 @@ impl Report {
                     "Von Hand geänderte Verbindungen, die nicht mehr passen und entfernt sind: {de}"
                 ),
             ));
+            receipts.named(notes, self.unfit_joints.iter().take(MOST_NAMED).copied());
         }
     }
 }
@@ -2312,6 +2326,7 @@ fn apply(
         }
         let Some((target, next, free)) = result else {
             let name = format!("#{} ({})", number.0, unchanged.called(id));
+            report.lost_cuts.push((report.lost.len(), number));
             report
                 .lost
                 .push((format!("Cut {name}"), format!("Schnitt {name}")));

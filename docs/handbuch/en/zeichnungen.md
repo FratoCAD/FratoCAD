@@ -30,7 +30,7 @@ The truss gives three sheets: rafter (no. 1), king post (no. 2), tie beam (no. 3
 | `orientation` | how the paper lies: `landscape`, `upright` or `auto` | `auto`: upright if the part gets larger that way and fits on the sheet as a whole, otherwise landscape |
 | `language` | `de` or `en`, language of the sheets | language of the program |
 | `only_worked` | `yes`: only parts with joints, holes or angled cuts | `no` |
-| `only_stale` | `yes`: only parts whose sheet is out of date or missing | `no` |
+| `only_stale` | `yes`: only reprint out-of-date sheets | `no` |
 
 **Only parts that need work.** In a whole house most parts are just cut square to length: studs, noggings, whole sheets. For them the [part list](listen.md) is enough. After the button “partsheet” click “Only parts with joints, holes or angled cuts” and type `y`, and they get no sheet. Typed in one line:
 
@@ -209,7 +209,7 @@ renewplans new.pdf
 
 **Load sheets:** When you remove a load, the following loads move up by one number. Check the load plan and print changed sheets again with `loadsheets`, even if only the weight has changed.
 
-For the part sheets there is the same as a value: with `only_stale=yes`, `partsheet` draws only what is out of date or has no sheet yet.
+For the part sheets there is the same as a value: with `only_stale=yes`, `partsheet` reprints only the numbers that `sheetcheck` lists as out of date. Even if nothing is printed, the answer counts production parts without a sheet, lists the first ten numbers and counts sheets of unknown state. After a print the details list all missing numbers. Leave the switch off for first prints and sheets of unknown state.
 
 **Is a sheet missing?** `sheetcheck` says that too: if an element from the [element list](kran.md) has no sheet of its own yet, the message names it with number and name. A plan of the whole storey does not count as the sheet of the element.
 
@@ -601,7 +601,7 @@ Each storey gets a sheet. If the storeys have no names, every height on which wa
 - at each opening width / height between the timbers, for example `2000 / 1200`<!-- frato: pattern -->, and at windows the height of the sill, `"sill 900"`<!-- frato: pattern -->;
 - stairs with walking line, number of risers, rise and going. Two slanting strokes show where the cut meets them, the steps above it are dashed;
 - openings in the floor on which the storey stands: the edge and, if you look through it, a cross and the size. If the stair comes up in it or a chimney stands in it, you see only the edge;
-- the joists of the floor above, dashed;
+- the joists of the floor above, dashed. The program names loose horizontal beams between the cut and the underside of the floor instead of drawing them. This note is omitted when joists are turned off and on permit plans;
 - each room with name and area. Under a roof thin dashed lines show where the clear height is 2 m and 1 m;
 - dimensions outside on all four sides: on the inside the openings, then projections and recesses, outermost the whole length. They go to the outermost layer;
 - dimensions inside: across the rooms with the place of each inner wall, and along each inner wall the place of its doors. If a wall ends freely in the room, its length stands beside it.

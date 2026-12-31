@@ -53,7 +53,7 @@ What a point by hand hangs on there, and how things on it are found again, stand
   text and are left out over the walls. `beams=no` leaves them out. Stairs and
   floors more than 2 m beside the walls of the storey belong to another building and are left out.
 - The step of a stair that lies in the cut is shown from above like those below it. Its strings and risers are cut.
-- Loose timbers and roof timbers only if the cut goes through them. A loose one that stands in a lower storey and goes through, such as a chimney, is
+- Loose timbers and roof timbers only if the cut goes through them. With beams on, ordinary ground plans name loose horizontal beams whose underside lies between the cut and the underside of the floor above at their centre (without a floor, up to 500 mm above the wall tops). Only beams visible in the requested building state count. No such note on permit plans. A loose one that stands in a lower storey and goes through, such as a chimney, is
   shown in each storey that it passes. Floors under the feet are not drawn, but for their holes.
 - **Holes in the floor** under the storey, for a stair, a chimney or anything else, belong to the plan of the storey that stands on that floor, as they
   take from the area of its rooms. The four edges of the hole are visible lines where no wall stands on them, 0.25 mm. If one looks through it,

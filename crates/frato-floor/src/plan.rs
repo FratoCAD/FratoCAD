@@ -17,8 +17,8 @@ pub const MAX_LAYERS: usize = 8;
 pub const MAX_GIRDERS: usize = 100;
 /// More timbers and sheets than this are refused.
 pub const MAX_PARTS: usize = 10_000;
-/// A girder is no shorter than this between the walls.
-pub(crate) const MIN_GIRDER: f64 = 300.0;
+/// Allow only round-off when a 300 mm piece is turned into the floor's axes.
+pub(crate) const MIN_GIRDER: f64 = 300.0 - 1e-6;
 /// The shortest side of an outline.
 const MIN_SIDE: f64 = 1.0;
 const MAX_COORDINATE: f64 = 1.0e7;

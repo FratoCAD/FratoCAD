@@ -201,8 +201,7 @@ impl Approved {
             println!("would install {}", self.file.display());
             return Ok(());
         }
-        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let program = Path::new(&windows).join(r"System32\msiexec.exe");
+        let program = crate::manual::of_windows(r"System32\msiexec.exe");
         let started = Command::new(program).arg("/i").arg(&self.file).spawn();
         started.map(drop).map_err(|error| {
             let file = self.file.display();

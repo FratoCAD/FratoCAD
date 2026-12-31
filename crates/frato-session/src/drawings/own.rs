@@ -497,7 +497,7 @@ impl Own {
             content: match self.kind.drawn() {
                 Some(own) => {
                     let shift = around.shift_in(scene, &self.view, self.hold.as_deref())?;
-                    own.now(scene, shift, around)?
+                    own.now(scene, &self.view, shift, around)?
                 }
                 None => self.kind.measured(scene, around)?,
             },

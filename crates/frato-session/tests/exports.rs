@@ -144,7 +144,7 @@ fn an_output_cannot_replace_the_open_drawing() {
     let before = std::fs::read(&path).unwrap();
     let error = run_err(
         &mut s,
-        "list.export",
+        "file.export_ifc",
         json!({"path":dir.path().join("HOUSE.frato")}),
     );
     assert!(
@@ -204,4 +204,33 @@ fn foreign_rows_are_data_not_instructions() {
     s.set_template(Some(path));
     run(&mut s, "file.new", json!({}));
     assert!(s.exports().is_empty());
+}
+
+#[test]
+fn a_list_goes_only_into_a_file_with_an_ending_of_a_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = Fake::session();
+    beam(&mut s, [0.; 3], [1000., 0., 0.], 80., 120.);
+    let outline = json!([[0, 0, 0], [6000, 0, 0], [6000, 5000, 0], [0, 5000, 0]]);
+    run(
+        &mut s,
+        "roof.create",
+        json!({"outline":outline,"pitch":0.7,"height":2500}),
+    );
+    let wall = json!({"start":[0,0,0],"end":[6000,0,0],"height":2500,"build_up":"frame"});
+    run(&mut s, "wall.create", wall);
+    run(&mut s, "windows.create", json!({"wall":1,"position":1500}));
+    let lists = "export cutting boards insulation hardware sheathing_fasteners element_screws \
+                 assemblies roof windows u_value envelope energy";
+    for id in lists.split_whitespace().map(|list| format!("list.{list}")) {
+        for name in ["list.cmd", "list.csv.url", "list"] {
+            let path = dir.path().join(name);
+            let error = run_err(&mut s, &id, json!({"path":path})).to_string();
+            assert!(error.contains(".xlsx, .csv, .pdf"), "{id} {name}: {error}");
+            assert!(!path.exists(), "{id} {name}");
+        }
+    }
+    let each = json!({"path":dir.path().join("list.txt"),"each":"storey"});
+    run_err(&mut s, "list.export", each);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

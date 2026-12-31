@@ -690,7 +690,7 @@ fn a_wall_hangs_from_the_plate_over_two_studs() {
     let line = file.lines().nth(1).unwrap();
     assert!(
         line.contains(
-            ";244;davon Dämmung 30 kg, ohne Dämmung zwischen den Hölzern, Schrauben, Beschläge und Dämmung Mineralwolle;"
+            ";244;\"davon Dämmung 30 kg, ohne Dämmung zwischen den Hölzern, Schrauben, Beschläge und Dämmung Mineralwolle\";"
         ),
         "{line}"
     );
@@ -1709,7 +1709,7 @@ fn an_element_of_a_roof_hangs_lying_and_in_its_pitch() {
     // At each point is what its sling has to hold.
     assert_eq!(pulls(own), [201.5, 178.2, 201.5, 178.2]);
     let line = file.lines().nth(2).unwrap();
-    let loads = "In der Dachneigung, obere Schlingen 1222 mm kürzer;\"190; 155; 190; 155\";\"202; 178; 202; 178\";2,9;Liegend;\"155; 155; 155; 155\";\"179; 179; 179; 179\";0,9";
+    let loads = "\"In der Dachneigung, obere Schlingen 1222 mm kürzer\";\"190; 155; 190; 155\";\"202; 178; 202; 178\";2,9;Liegend;\"155; 155; 155; 155\";\"179; 179; 179; 179\";0,9";
     assert!(line.ends_with(loads), "{line}");
 
     // The window and the sheet say it for both.
@@ -2726,7 +2726,11 @@ fn the_list_says_why_there_are_no_points() {
     for (own, line) in hung.iter().zip(lines) {
         let cell = line.split(';').nth(place).unwrap();
         let has_none = own["points"].as_array().unwrap().is_empty();
-        assert_eq!(cell.starts_with("keine: "), has_none, "{line}");
+        assert_eq!(
+            cell.trim_start_matches('"').starts_with("keine: "),
+            has_none,
+            "{line}"
+        );
         bare += usize::from(has_none);
     }
     assert!(bare > 0, "{file}");

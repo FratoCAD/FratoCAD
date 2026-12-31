@@ -623,6 +623,31 @@ fn merged_rows(base: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
     all
 }
 
+/// The new baseline and the defaults for the next drawing. An edit in this
+/// window may still be waiting for the settings timer when the drawing changes.
+pub fn materials_for_drawing(
+    profile: &Profile,
+    base: &[Material],
+    mine: &[Material],
+) -> Option<(Vec<Material>, Vec<Material>)> {
+    let bytes = read_file(profile.file.as_ref()?, LARGEST_FILE).ok()?;
+    let map = object_of(&bytes)?;
+    let disk = Stored::read_materials(map.get("materials"));
+    let rows = if mine == base {
+        disk.clone()
+    } else {
+        let values = |rows: &[Material]| serde_json::to_value(rows).ok();
+        let all = merged(
+            "materials",
+            values(base).as_ref(),
+            values(mine).as_ref(),
+            values(&disk).as_ref(),
+        );
+        Stored::read_materials(all.as_ref())
+    };
+    Some((disk, rows))
+}
+
 /// What became of the settings.
 #[derive(Debug, PartialEq)]
 pub enum Saved {
@@ -656,7 +681,21 @@ pub fn save(profile: &Profile, known: &Stored, stored: &Stored) -> Saved {
             let base = known.to_map();
             let keys: BTreeSet<&String> = there.keys().chain(mine.keys()).collect();
             let entries = keys.into_iter().filter_map(|key| {
-                let value = merged(key, base.get(key), mine.get(key), there.get(key))?;
+                // A fixed shade and the flag that fixes it are a single choice.
+                // A change of Windows colours while following Windows is not a choice.
+                let value = if matches!(key.as_str(), "shade" | "keeps_shade") {
+                    let fixed = stored.window.keeps_shade;
+                    let changed = fixed != known.window.keeps_shade
+                        || (fixed && stored.window.shade != known.window.shade);
+                    if changed {
+                        mine.get(key)
+                    } else {
+                        there.get(key)
+                    }
+                    .cloned()?
+                } else {
+                    merged(key, base.get(key), mine.get(key), there.get(key))?
+                };
                 Some((key.clone(), value))
             });
             entries.collect()
@@ -1109,6 +1148,28 @@ mod tests {
             follows.window.keeps_shade = false;
             assert_eq!(save(&profile, &old, &follows), Saved::Done(Vec::new()));
             assert!(!load(&profile).window.keeps_shade);
+            // The second window chose a fixed shade. It did not toggle its own flag.
+            let mut fixed = old.clone();
+            fixed.window.shade = if shade == Shade::Light {
+                Shade::Dark
+            } else {
+                Shade::Light
+            };
+            assert_eq!(save(&profile, &old, &fixed), Saved::Done(Vec::new()));
+            let chosen = load(&profile).window;
+            assert_eq!(
+                (chosen.shade, chosen.keeps_shade),
+                (fixed.window.shade, true)
+            );
+            // The first window only followed a Windows colour change.
+            let mut automatic = follows.clone();
+            automatic.window.shade = fixed.window.shade;
+            automatic.sides_parallel = !automatic.sides_parallel;
+            assert_eq!(
+                save(&profile, &follows, &automatic),
+                Saved::Done(Vec::new())
+            );
+            assert_eq!(load(&profile).window, chosen);
         }
     }
 

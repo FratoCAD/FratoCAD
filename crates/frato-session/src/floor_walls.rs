@@ -158,16 +158,15 @@ fn supports_in<'a>(
             };
             let support = support(wall, &near, on_top);
             let (from, to) = extent([support.from, support.to].into_iter());
-            let half = if wall_top(wall) > floor.height_at(Surface::Bottom, wall.start) + EVEN {
-                // A floor between walls ends at what they have on the inside of their studs.
+            let beside = wall_top(wall) > floor.height_at(Surface::Bottom, wall.start) + EVEN;
+            let half = if beside {
                 support.left.max(support.right)
             } else {
                 support.width / 2.0
             };
             let half = DVec2::splat(half + 1.0);
             let is_near = (from - half).cmplt(high).all() && low.cmplt(to + half).all();
-            let is_sound = support.width > 0.0 && support.from.distance(support.to) > 1.0;
-            if is_near && is_sound {
+            if is_near && support.meets_floor(&floor.corners, beside) {
                 found.push(support);
             }
         }

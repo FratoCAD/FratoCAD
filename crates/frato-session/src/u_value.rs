@@ -16,6 +16,7 @@ use frato_wall::{BuildUp, Layer, LayerRole, Wall};
 use serde_json::{Map, Value, json};
 
 use crate::commands::not_available;
+use crate::doc::Doc;
 use crate::dormers::BuiltDormer;
 use crate::floor_plan::FloorPlan;
 use crate::floors::{FLOOR, floors_of, unknown_floor};
@@ -115,6 +116,17 @@ pub(crate) struct Wanted {
     pub floor: Option<u32>,
     pub towards: Option<Towards>,
     pub is_down: bool,
+}
+
+impl Wanted {
+    fn includes(&self, asked: Option<u32>, number: u32) -> bool {
+        (self.wall.is_none() && self.roof.is_none() && self.floor.is_none())
+            || asked == Some(number)
+    }
+
+    fn includes_roof(&self, number: u32) -> bool {
+        self.towards != Some(Towards::Ground) && self.includes(self.roof, number)
+    }
 }
 
 /// A part of a dormer.
@@ -330,7 +342,10 @@ impl Unit {
     fn with_share(&self, share: f64) -> Vec<Stratum> {
         let mut strata = self.strata.clone();
         let framing = self.framing.and_then(|at| strata.get_mut(at));
-        if let Some(timbers) = framing.and_then(|framing| framing.timbers.as_mut()) {
+        let Some(layer) = framing else { return strata };
+        if share == 0.0 {
+            layer.timbers = None;
+        } else if let Some(timbers) = layer.timbers.as_mut() {
             timbers.width = share * timbers.spacing;
         }
         strata
@@ -533,6 +548,9 @@ fn roof_laying(roof: &RoofPlan) -> (f64, impl Fn(&Layer, f64) -> Laid + '_) {
 pub(crate) fn of_ceiling(roof: &RoofPlan) -> Option<Unit> {
     use frato_roof::{TieKind, TieLayout};
     let layers = &roof.layers;
+    if !roof.timbers {
+        return None;
+    }
     layers.ceiling?;
     let name = format!(
         "{}, {}",
@@ -603,7 +621,7 @@ fn of_slope(
     wanted: &Wanted,
 ) -> Option<Unit> {
     let layers = &roof.layers;
-    if layers.is_empty() {
+    if !roof.timbers || layers.is_empty() {
         return None;
     }
     let is_steep = flattest.to_degrees() > STEEP;
@@ -740,12 +758,9 @@ fn wall_unit(
 
 /// What is asked for, or all if no number was given.
 fn units(plans: &Plans, wanted: &Wanted, rooms: Option<&crate::rooms::Rooms>) -> Vec<Unit> {
-    let asked = [wanted.wall, wanted.roof, wanted.floor];
-    let is_all = asked.iter().all(Option::is_none);
-    let is_meant = |asked: Option<u32>, number: u32| is_all || asked == Some(number);
     let walls = plans_of(plans).flat_map(|(_, plan)| {
         let own = plan.set.walls.iter();
-        let own = own.filter(|wall| is_meant(wanted.wall, wall.id.0));
+        let own = own.filter(|wall| wanted.includes(wanted.wall, wall.id.0));
         own.map(move |wall| {
             let name = plan.wall_name(wall.id.0, plan.language);
             wall_unit(wall, name, wanted, rooms)
@@ -753,9 +768,7 @@ fn units(plans: &Plans, wanted: &Wanted, rooms: Option<&crate::rooms::Rooms>) ->
     });
     let mut walls: Vec<Unit> = walls.collect();
     walls.sort_by_key(|unit| unit.number);
-    let has_roofs = wanted.towards != Some(Towards::Ground);
-    let roofs = roofs_of(plans).filter(|_| has_roofs);
-    let roofs = roofs.filter(|roof| is_meant(wanted.roof, roof.number));
+    let roofs = roofs_of(plans).filter(|roof| wanted.includes_roof(roof.number));
     let roofs = roofs.flat_map(|roof| {
         let dormers = roof.built_dormers().into_iter();
         let dormers = dormers.flat_map(|dormer| of_dormer(roof, &dormer, wanted));
@@ -767,7 +780,7 @@ fn units(plans: &Plans, wanted: &Wanted, rooms: Option<&crate::rooms::Rooms>) ->
     let mut roofs: Vec<Unit> = roofs.collect();
     roofs.sort_by_key(|unit| unit.number);
     walls.extend(roofs);
-    let floors = floors_of(plans).filter(|floor| is_meant(wanted.floor, floor.number));
+    let floors = floors_of(plans).filter(|floor| wanted.includes(wanted.floor, floor.number));
     let mut floors: Vec<Unit> = floors.map(|floor| of_floor(floor, wanted)).collect();
     floors.sort_by_key(|unit| unit.number);
     walls.extend(floors);
@@ -803,7 +816,7 @@ pub(crate) fn dormers_as_built(plans: &Plans, asked: Option<u32>) -> HashMap<Wal
             ];
             shares.extend(walls.into_iter().filter_map(|(part, wall)| {
                 let key = (roof.number, Some((dormer.plan.id, part.key())));
-                Some((key, share_as_built(wall?, &output)?))
+                Some((key, share_as_built(wall?, &output, &[], |_| true)?))
             }));
         }
     }
@@ -811,32 +824,85 @@ pub(crate) fn dormers_as_built(plans: &Plans, asked: Option<u32>) -> HashMap<Wal
 }
 
 /// The shares of timber in the framing of the walls as they are built.
-pub(crate) fn as_built(plans: &Plans, asked: Option<u32>) -> HashMap<WallKey, f64> {
+pub(crate) fn as_built(doc: &Doc, asked: Option<u32>) -> HashMap<WallKey, f64> {
     let is_meant = |wall: &Wall| asked.is_none_or(|number| wall.id.0 == number);
     let mut shares = HashMap::new();
-    for (_, plan) in plans_of(plans) {
-        if !plan.set.walls.iter().any(is_meant) {
+    let owners = doc.constructions.owners();
+    let mut studs = Vec::new();
+    for (id, beam) in doc.model.elements() {
+        if owners.contains_key(&id) || beam.frame.x().z.abs() < 0.999999 || beam.profile().is_some()
+        {
+            continue;
+        }
+        if let (Some(section), Some(b)) = (beam.section(), beam.own_bounds())
+            && let Some(block) = frato_geom::Convex::block(b.min, b.max)
+        {
+            studs.push((beam, block, section.area() * beam.length()));
+        }
+    }
+    for construction in doc.constructions.iter() {
+        let Recipe::Walls(plan) = &construction.recipe else {
+            continue;
+        };
+        if !plan.set.walls.iter().any(|wall| {
+            is_meant(wall)
+                && wall
+                    .layers
+                    .iter()
+                    .any(|layer| layer.role == LayerRole::Framing)
+        }) {
             continue;
         }
         let Ok(output) = frato_wall::build(&plan.set) else {
             continue;
         };
         let walls = plan.set.walls.iter().filter(|wall| is_meant(wall));
-        shares.extend(
-            walls.filter_map(|wall| Some(((wall.id.0, None), share_as_built(wall, &output)?))),
-        );
+        shares.extend(walls.filter_map(|wall| {
+            Some((
+                (wall.id.0, None),
+                share_as_built(wall, &output, &studs, |key| !construction.lacks_part(key))?,
+            ))
+        }));
     }
     shares
 }
 
 /// The share of timber in the framing of a wall, with plates, lintels and all studs.
-fn share_as_built(wall: &Wall, output: &frato_wall::WallOutput) -> Option<f64> {
+fn share_as_built(
+    wall: &Wall,
+    output: &frato_wall::WallOutput,
+    studs: &[(&frato_timber::Element, frato_geom::Convex, f64)],
+    kept: impl Fn(&str) -> bool,
+) -> Option<f64> {
     let sums = output.sums_of(wall.id)?;
     let is_framing = |layer: &Layer| layer.role == LayerRole::Framing;
     let at = wall.layers.iter().position(is_framing)?;
-    let timber = sums.layers.iter().find(|sum| sum.layer == at)?;
-    let share = timber.timber_volume / sums.framing_volume?;
-    (share.is_finite() && share > 0.0).then_some(share.min(1.0))
+    // The layer still occupies its full space after a member was deleted.
+    let timber: f64 = output
+        .members_of(wall.id)
+        .filter(|m| m.layer == at && kept(&m.key))
+        .map(frato_wall::Member::volume)
+        .sum();
+    // A loose post must fit inside the framing, not merely touch it.
+    let mut extra = 0.0;
+    let here = |p: &&frato_wall::Panel| p.wall == wall.id && p.layer == at;
+    for panel in output.fillings.iter().filter(here) {
+        let outline = &panel.outline;
+        let outer = frato_geom::Areas::of([outline.outer()]);
+        let holes = frato_geom::Areas::of(outline.holes().iter().map(Vec::as_slice));
+        let area = outer.without(&holes);
+        for (beam, block, volume) in studs {
+            let local = panel.frame.relative(&beam.frame).ok()?;
+            if block.corners().iter().all(|q| {
+                let p = local.point_to_world(*q);
+                p.z >= -1e-6 && p.z <= panel.thickness + 1e-6 && area.contains(p.truncate())
+            }) {
+                extra += volume;
+            }
+        }
+    }
+    let share = (timber + extra) / sums.framing_volume?;
+    (share.is_finite() && share >= 0.0).then_some(share.min(1.0))
 }
 
 /// Which timber the first of two values of a wall counts.
@@ -849,16 +915,6 @@ const OF_GRID: Text = t(
 struct AsBuilt {
     share: f64,
     heat: Heat,
-    u: f64,
-}
-
-impl AsBuilt {
-    /// None if there is no U-value.
-    fn of(unit: &Unit, share: f64, materials: &Materials) -> Option<Self> {
-        let heat = materials.heat(&unit.with_share(share), unit.surfaces(), unit.flow);
-        let u = u_value(&heat)?;
-        Some(Self { share, heat, u })
-    }
 }
 
 /// What comes out for a unit, with the timbers of the grid and, for a wall that is built, with all of its timber.
@@ -870,8 +926,11 @@ pub(crate) struct WorkedOut {
 impl WorkedOut {
     /// The U-value with all the timber that is known.
     pub fn u_value(&self) -> Option<f64> {
-        let built = self.built.as_ref().map(|built| built.u);
-        built.or_else(|| u_value(&self.heat))
+        u_value(self.effective())
+    }
+
+    fn effective(&self) -> &Heat {
+        self.built.as_ref().map_or(&self.heat, |built| &built.heat)
     }
 
     /// Why it has no U-value.
@@ -879,7 +938,7 @@ impl WorkedOut {
         if self.u_value().is_some() {
             return None;
         }
-        Some(match &self.heat.limits {
+        Some(match &self.effective().limits {
             Err(lacks) => lacking(lacks),
             Ok(_) => Message::from(FAR_APART),
         })
@@ -895,8 +954,11 @@ impl Unit {
     /// Its U-value and what goes with it.
     pub fn worked_out(&self, share: Option<f64>, materials: &Materials) -> WorkedOut {
         let heat = self.heat(materials);
-        let share = share.filter(|_| u_value(&heat).is_some());
-        let built = share.and_then(|share| AsBuilt::of(self, share, materials));
+        // An invalid result for the built wall is not permission to use the grid.
+        let built = share.map(|share| AsBuilt {
+            share,
+            heat: materials.heat(&self.with_share(share), self.surfaces(), self.flow),
+        });
         WorkedOut { heat, built }
     }
 }
@@ -1013,13 +1075,17 @@ fn in_words(unit: &Unit, heat: &Heat) -> Message {
     Message::new(of(Language::English), of(Language::German))
 }
 
-/// What a layer consists of, `Mineral wool 035, in it C24 60 every 625 mm`.
-pub(crate) fn what(stratum: &Stratum, language: Language) -> String {
-    let fill = match &stratum.fill {
+fn fill_name(stratum: &Stratum, language: Language) -> &str {
+    match &stratum.fill {
         Fill::Of(name) => name.as_str(),
         Fill::StillAir => t("Still air", "Ruhende Luft").get(language),
         Fill::Unsaid => t("Not given", "Nicht angegeben").get(language),
-    };
+    }
+}
+
+/// What a layer consists of, `Mineral wool 035, in it C24 60 every 625 mm`.
+pub(crate) fn what(stratum: &Stratum, language: Language) -> String {
+    let fill = fill_name(stratum, language);
     let Some(timbers) = &stratum.timbers else {
         return fill.to_owned();
     };
@@ -1035,7 +1101,7 @@ pub(crate) fn what(stratum: &Stratum, language: Language) -> String {
 }
 
 /// For the answer of a command and for the window.
-fn view(unit: &Unit, heat: &Heat) -> Map<String, Value> {
+fn view(unit: &Unit, heat: &Heat, built: bool) -> Map<String, Value> {
     let mut out = Map::new();
     let mut put = |key: &str, value: Value| {
         out.insert(key.to_owned(), value);
@@ -1065,9 +1131,20 @@ fn view(unit: &Unit, heat: &Heat) -> Map<String, Value> {
         put("left_out", json!(unit.left_out));
     }
     let layers = unit.strata.iter().zip(&heat.slices);
-    let layers = layers.map(|(stratum, slice)| {
-        let [en, de] =
-            [Language::English, Language::German].map(|language| what(stratum, language));
+    let layers = layers.enumerate().map(|(index, (stratum, slice))| {
+        let [en, de] = [Language::English, Language::German].map(|language| {
+            // The equivalent share is not a new stud width.
+            if built
+                && Some(index) == unit.framing
+                && let Some(timber) = &stratum.timbers
+            {
+                let beside = fill_name(stratum, language);
+                let percent = number(timber.share() * 100.0, 1, language);
+                format!("{beside}, {percent} % {}", timber.material)
+            } else {
+                what(stratum, language)
+            }
+        });
         json!({
             "thickness": stratum.thickness,
             "what": { "en": en, "de": de },
@@ -1198,6 +1275,10 @@ fn rows(unit: &Unit, heat: &Heat, built: Option<&AsBuilt>, language: Language) -
     cells[2] = cell(unit.timber_share().map(|share| share * 100.0), 1);
     out.push(row(format!("{result}, {}", OF_GRID.get(language)), cells));
     let [moist, dry] = sd(built.heat.sd);
+    let built_u = u_value(&built.heat);
+    if built_u.is_none() || u.is_none() {
+        result = in_words(unit, &built.heat).get(language).to_owned();
+    }
     let limits = built.heat.limits.as_ref().ok();
     let cells = [
         Cell::Empty,
@@ -1205,7 +1286,7 @@ fn rows(unit: &Unit, heat: &Heat, built: Option<&AsBuilt>, language: Language) -
         cell(Some(built.share * 100.0), 1),
         Cell::Empty,
         cell(limits.map(|limits| limits.resistance()), 3),
-        cell(Some(built.u), u_decimals(built.u)),
+        cell(built_u, built_u.map_or(2, u_decimals)),
         moist,
         dry,
     ];
@@ -1219,12 +1300,17 @@ pub(crate) fn add_to_view(
     recipe: &Recipe,
     materials: &Materials,
     rooms: Option<&crate::rooms::Rooms>,
+    shares: &HashMap<WallKey, f64>,
     params: &mut Value,
 ) {
     let wanted = Wanted::default();
     let put = |params: &mut Value, unit: Option<Unit>| {
         if let (Some(params), Some(unit)) = (params.as_object_mut(), unit) {
-            let heat = view(&unit, &unit.heat(materials));
+            let heat = view(
+                &unit,
+                &unit.heat(materials),
+                unit.built_share(shares).is_some(),
+            );
             params.insert("heat".into(), Value::Object(heat));
         }
     };
@@ -1232,7 +1318,17 @@ pub(crate) fn add_to_view(
         Recipe::Walls(plan) => {
             let walls = params.get_mut("walls").and_then(Value::as_array_mut);
             for (params, wall) in walls.into_iter().flatten().zip(&plan.set.walls) {
-                put(params, Some(wall_unit(wall, String::new(), &wanted, rooms)));
+                let mut unit = wall_unit(wall, String::new(), &wanted, rooms);
+                if let Some(share) = unit.built_share(shares) {
+                    unit.strata = unit.with_share(share);
+                }
+                put(params, Some(unit));
+            }
+        }
+        Recipe::Roof(roof) if !roof.timbers && !roof.layers.is_empty() => {
+            if let Some(params) = params.as_object_mut() {
+                let said = inactive_layers(roof.number);
+                params.insert("heat".into(), json!({"said":{"en":said.en,"de":said.de}}));
             }
         }
         Recipe::Roof(roof) => put(params, of_roof(roof, &wanted)),
@@ -1249,6 +1345,13 @@ fn without_layers(roof: u32) -> Message {
     Message::new(
         format!("roof {roof} has no layers; `rooflayers` gives it some"),
         format!("Dach {roof} hat keine Schichten, mit „dachaufbau“ bekommt es welche"),
+    )
+}
+
+pub(crate) fn inactive_layers(roof: u32) -> Message {
+    Message::new(
+        format!("Roof {roof}: no U-value. Turn the rafters back on to use the layers."),
+        format!("Dach {roof}: kein U-Wert. Für die Schichten die Sparren wieder einschalten."),
     )
 }
 
@@ -1306,11 +1409,20 @@ impl Session {
             let mut roofs = units.iter().filter(|unit| unit.kind == "roof");
             roofs.any(|unit| unit.number == number && unit.dormer.is_none() && !unit.is_ceiling)
         };
+        let inactive: Vec<_> = roofs_of(&plans)
+            .filter(|roof| {
+                !roof.timbers && !roof.layers.is_empty() && wanted.includes_roof(roof.number)
+            })
+            .map(|roof| inactive_layers(roof.number))
+            .collect();
         if let Some(number) = wanted.roof.filter(|_| !is_there("roof")) {
             if !roofs_of(&plans).any(|roof| roof.number == number) {
                 return Err(unknown_roof(number));
             }
-            let Message { en, de, .. } = without_layers(number);
+            let Message { en, de, .. } = inactive
+                .first()
+                .cloned()
+                .unwrap_or_else(|| without_layers(number));
             return Err(bad("roof", en, de));
         }
         if let Some(number) = wanted.floor.filter(|_| !is_there("floor")) {
@@ -1318,7 +1430,7 @@ impl Session {
         }
         let mut shares = HashMap::new();
         if is_there("wall") {
-            shares.extend(as_built(&plans, wanted.wall));
+            shares.extend(as_built(self.history.state(), wanted.wall));
         }
         if units.iter().any(|unit| unit.dormer.is_some()) {
             shares.extend(dormers_as_built(&plans, wanted.roof));
@@ -1341,13 +1453,14 @@ impl Session {
             };
             let mut table = ListTable::from(&table);
             table.title = Message::new("U-values", "U-Werte");
+            table.notes.extend(inactive.iter().cloned());
             table.notes.push(Message::new(PROOF.en, PROOF.de));
             self.write_list(Path::new(path), &table, args)?;
         }
         let mut notes = Vec::new();
         let mut values = Vec::with_capacity(all.len());
         for (unit, heat, built) in &all {
-            let mut value = view(unit, heat);
+            let mut value = view(unit, heat, false);
             value.insert(unit.kind.to_owned(), json!(unit.number));
             if let Some((dormer, part)) = unit.dormer {
                 value.insert("dormer".to_owned(), json!(dormer));
@@ -1362,17 +1475,21 @@ impl Session {
                 words.en += "; the loft above counts as unheated";
                 words.de += "; der Spitzboden darüber zählt als unbeheizt";
             }
-            if let Some(AsBuilt { share, u, .. }) = built {
+            if let Some(AsBuilt { share, heat }) = built {
+                let u = u_value(heat);
                 let built = json!({ "timber_share": share, "u_value": u });
                 value.insert("as_built".to_owned(), built);
+                let said = in_words(unit, heat);
+                let label =
+                    |l| u.map_or_else(|| said.get(l).to_owned(), |v| format!("U {}", u_text(v, l)));
                 let [en, de] = [Language::English, Language::German]
-                    .map(|l| (number(share * 100.0, 0, l), u_text(*u, l)));
+                    .map(|l| (number(share * 100.0, 0, l), label(l)));
                 words.en += &format!(
-                    ", {}; with all its timber, {} % of the framing, U {}",
+                    ", {}; with all its timber, {} % of the framing, {}",
                     OF_GRID.en, en.0, en.1
                 );
                 words.de += &format!(
-                    ", {}; mit allem Holz, {} % des Ständerwerks, U {}",
+                    ", {}; mit allem Holz, {} % des Ständerwerks, {}",
                     OF_GRID.de, de.0, de.1
                 );
             }
@@ -1392,11 +1509,15 @@ impl Session {
         }
         let of_dormers = units.iter().filter(|unit| unit.dormer.is_some());
         let bare: BTreeSet<u32> = of_dormers.map(|unit| unit.number).collect();
-        let bare = bare.into_iter().filter(|number| !has_layers(*number));
+        let bare = bare.into_iter().filter(|number| {
+            !has_layers(*number)
+                && roofs_of(&plans).any(|roof| roof.number == *number && roof.timbers)
+        });
         notes.extend(bare.map(|number| {
             let Message { en, de, .. } = without_layers(number);
             Message::new(format!("{}.", capital(&en)), format!("{de}."))
         }));
+        notes.extend(inactive);
         notes.push(Message::new(PROOF.en, PROOF.de));
         Ok(Outcome {
             value: json!({ "constructions": values }),

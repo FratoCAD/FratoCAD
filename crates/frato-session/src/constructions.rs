@@ -406,6 +406,7 @@ impl Session {
         let on_walls = storey_lap::on_walls(&plans);
         let rooms = self.rooms_for_heat(&plans);
         let all = self.history.state().constructions.iter();
+        let shares = u_value::as_built(self.history.state(), None);
         all.map(|c| ConstructionView {
             id: c.id,
             name: c.name.clone(),
@@ -413,7 +414,13 @@ impl Session {
             params: {
                 let elements = self.as_shown(c);
                 let mut params = c.recipe.view(&c.made.parts, &elements, numbers);
-                u_value::add_to_view(&c.recipe, &self.materials, rooms.as_ref(), &mut params);
+                u_value::add_to_view(
+                    &c.recipe,
+                    &self.materials,
+                    rooms.as_ref(),
+                    &shares,
+                    &mut params,
+                );
                 sheathing::add_to_view(c, &mut params);
                 storey_lap::add_to_view(&on_walls, &c.recipe, &mut params);
                 // Also of one that is not taken apart, of which nothing else says so.

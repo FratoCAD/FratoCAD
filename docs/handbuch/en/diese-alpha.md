@@ -2,6 +2,25 @@
 
 Check dimensions and quantities before cutting. The limits below include errors that can occur without warning.
 
+## New since 0.9.0
+
+FratoCAD 0.9.1 is an alpha release for Windows 10 and 11 (64-bit). The file format remains at version 9. Drawings saved in 0.9.0 or 0.9.1 open in either version.
+
+- Roof openings stay on the selected slope and storey. Changing sides preserves the dormer rise. Dormer windows and roof lights are counted separately.
+- Timber frame lines are preserved. Picking an opening selects the nearest face.
+- A warning identifies any work by hand lost in an edit. Joints that cannot be read back are rejected.
+- Countersinks clear the corners of the screw head and survive BTLx export. Two pockets forming a single seat on a hip rafter are read back together.
+- Only outdated part sheets are reprinted. A note lists loose beams omitted above the cutting plane.
+- Actual bearing determines whether walls and girders meet a floor edge.
+- Room lists and loading plans reject unsupported filters instead of listing everything. Roof openings accept one positioning method at a time.
+- Material weights stay with each drawing across multiple windows. Installer help links lead to the public project page.
+- Order totals account for purchased sizes and flag missing prices.
+- Heat loss calculations use active layers and the wall framing actually present.
+- Clear height accounts for shortened beams. Notes and levels stay in their own views.
+- Parts with different holes get separate positions. Hardware and cuts remain distinct in exports.
+- A note reports the gap at the end of a partition after a move.
+- Security: program libraries are loaded only from Windows and the program folder. Drawing files that claim implausible sizes are refused before they are read, and text in CSV tables is not taken for a formula by spreadsheet programs. The update is recommended for every installation.
+
 ## New since 0.8.0
 
 FratoCAD 0.9.0 is an alpha version for Windows 10 and 11 (64-bit). The version is shown in the window title. If it is missing there, an older version is running.
@@ -334,7 +353,6 @@ The examples in this manual produce in one afternoon what a carpenter needs for 
 - Girder with joist splices just beside the bearing walls: Single pieces of joist can get two splices without support. Check splices and bearings.
 - Order: Insulation priced per cubic metre is missing from the order total without a remark; the net total includes it.
 - Order: Timbers of the same finished length with different allowances can carry the same order number. The quantities are right.
-- Bolt with a large head in a tight counterbore: The corners of the hexagon can reach into the wall of the bore. Choose the counterbore by the width across corners.
 - Timber frame wall with automatic height under a sloping floor: If both ends of the wall lie outside the floor, the top plate can sit too low. Give the height by hand.
 - Roof window above a low partition: The building envelope counts the window area too small and the roof area too large by the same amount, 0.80 instead of 1.00 m² in the case checked.
 - Alterations, elevation of the state before: Height marks set by hand refer to the ±0.00 of the whole drawing, the automatic ones to that of the existing building. Check marks set by hand there.

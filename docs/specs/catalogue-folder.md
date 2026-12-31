@@ -107,8 +107,9 @@ Read bounded regular files only (same limits on output):
   materials per layer; 1,000 presets per bundle and after import. Reject a CSV with skipped bad rows; keep line diagnostics,
   the last duplicate row and preset value checks. Limit preset JSON nesting to 64.
 - Details: 8 MiB packed, 32 MiB unpacked, 100 folder groups, 20 details per situation.
-  Refuse a partial group. Native files: 10,000 entries, model depth 64, ratio 200 from
-  32 MiB per entry; drawings 1 GiB packed, 4 GiB unpacked. Keep native version checks.
+  Refuse a partial group. Native files: 10,000 entries, model depth 64, ratio 200 of all
+  entries together from 32 MiB; `model.json` 256 MiB, up to 1 GiB if it is at most 40 times
+  as large as the archive, 1 GiB in an unpacked folder; drawings 1 GiB packed, 4 GiB unpacked. Keep native version checks.
 - Bound automatic content reads to 32 MiB packed per refresh for materials and details
   together. List bundles and templates by name; validate on inspection or use, not at
   startup. Name and skip a broken file, continue with others. Direct requests fail

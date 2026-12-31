@@ -104,12 +104,15 @@ pub(crate) fn read<R: Read + Seek>(
     reader
         .seek(SeekFrom::Start(0))
         .map_err(|_| Error::damaged())?;
-    catch_unwind(AssertUnwindSafe(|| read_entries(reader, limits, declared)))
-        .unwrap_or_else(|_| Err(Error::damaged()))
+    catch_unwind(AssertUnwindSafe(|| {
+        read_entries(reader, length, limits, declared)
+    }))
+    .unwrap_or_else(|_| Err(Error::damaged()))
 }
 
 fn read_entries<R: Read + Seek>(
     reader: R,
+    length: u64,
     limits: &Limits,
     declared: Option<u64>,
 ) -> Result<Collector> {
@@ -129,7 +132,11 @@ fn read_entries<R: Read + Seek>(
             format!("Das Archiv hat mehr als {} Einträge", limits.max_entries),
         ));
     }
-    let mut collector = Collector::new(*limits);
+    // Against the length of the archive, not against what its entries say of themselves.
+    let mut collector = Collector::new(Limits {
+        max_model_bytes: limits.model_bytes_in(length),
+        ..*limits
+    });
     // First pass: names and declared sizes only. Nothing is decompressed yet.
     let mut plan: Vec<(usize, String, u64)> = Vec::new();
     for index in 0..count {
@@ -148,20 +155,16 @@ fn read_entries<R: Read + Seek>(
             ));
         }
         let size = entry.size();
-        let packed = entry.compressed_size().max(1);
-        if size > RATIO_FLOOR && size / packed > limits.max_ratio {
+        collector.reserve(&name, size)?;
+        if collector.total() > RATIO_FLOOR.max(length.saturating_mul(limits.max_ratio)) {
             return Err(Error::limit(
+                format!("The content is compressed more than {}:1", limits.max_ratio),
                 format!(
-                    "Entry '{name}' is compressed more than {}:1",
-                    limits.max_ratio
-                ),
-                format!(
-                    "Der Eintrag „{name}“ ist stärker als {}:1 komprimiert",
+                    "Der Inhalt ist stärker als {}:1 komprimiert",
                     limits.max_ratio
                 ),
             ));
         }
-        collector.reserve(size)?;
         plan.push((index, name, size));
     }
     // Second pass: decompress, never reading more than declared.

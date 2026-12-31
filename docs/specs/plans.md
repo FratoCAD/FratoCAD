@@ -283,7 +283,7 @@ that shows it at 1:50. A plan by storey takes the smallest paper on which nothin
 
 The drawing keeps the original content hash together with a tag for fixed or visible parts and the project data of the title block, in the same stamp. The stamp covers kept plans, part sheets, permit sheets and loads as well. A change of profile, date or file name alone does not count. A plain plan printed without a selection and a view follow visibility, including on renewal. Explicit part choices stay fixed. A kept plan uses its own sources. A change of material counts on a load through its weight.
 
-Older stamps can disprove a match but cannot confirm it. If the old content still agrees, each `sheet.check` reports the number of uncertain sheets and plans together (`unknown`), neither current nor out of date. Opening the file gives one reminder to print again to be sure. Renewal and `only_stale` include uncertain prints.
+Older stamps can disprove a match but cannot confirm it. If the old content still agrees, each `sheet.check` reports the number of uncertain sheets and plans together (`unknown`), neither current nor out of date. Opening the file gives one reminder to print again to be sure. Plan renewal includes uncertain prints.
 
 ## Printing anew
 
@@ -305,7 +305,7 @@ sheets that changed and leaves the others there. Source: `workflows.md` 3.12 (dr
 - The plans of a building permit belong together, with one scale and numbers that go through. They are left to `sheet.permit`, and a
   note says so if one of them is out of date.
 - If nothing is out of date the command refuses with these words and writes no file.
-- For single parts `only_stale` of `sheet.part` does the same: numbers whose sheet is out of date, and those that never had one.
+- For single parts `only_stale` of `sheet.part` prints only numbers listed as out of date by `sheet.check` and says how many sheets were written. Uncertain prints, parts without a number and numbers never printed are left out. Even a refusal counts the chosen production parts without a sheet, names their first ten numbers and counts the remaining numbers and uncertain sheets. On success the details give all missing numbers. An outdated sheet of a former production part cannot be reprinted.
 - Drawing and record are one step of undo, as with every print.
 
 ## What the session passes on

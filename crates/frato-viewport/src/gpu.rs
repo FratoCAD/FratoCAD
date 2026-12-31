@@ -12,6 +12,19 @@ pub enum GpuError {
     Readback(String),
 }
 
+/// The same instance with the shader compiler that belongs to Windows, whatever the environment says.
+/// Every instance of the program is made from this.
+#[must_use]
+pub fn with_windows_compiler(mut instance: wgpu::InstanceDescriptor) -> wgpu::InstanceDescriptor {
+    instance.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
+    instance
+}
+
+fn instance() -> wgpu::Instance {
+    let from_env = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    wgpu::Instance::new(with_windows_compiler(from_env))
+}
+
 /// Device and queue opened without a surface.
 pub struct GpuContext {
     pub device: wgpu::Device,
@@ -23,17 +36,14 @@ impl GpuContext {
     /// Opens the best adapter; falls back to a software adapter when there is none.
     /// `WGPU_BACKEND` can say which interface, as for the window.
     pub fn headless() -> Result<Self, GpuError> {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = instance();
         let adapter = adapter(&instance, false).or_else(|_| adapter(&instance, true))?;
         Self::open(&adapter)
     }
 
     /// Draws without a graphics card, as Windows does where there is none.
     pub fn software() -> Result<Self, GpuError> {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        Self::open(&adapter(&instance, true)?)
+        Self::open(&adapter(&instance(), true)?)
     }
 
     fn open(adapter: &wgpu::Adapter) -> Result<Self, GpuError> {

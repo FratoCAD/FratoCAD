@@ -699,9 +699,12 @@ fn wall_at(plans: &Plans, at: DVec3) -> Option<&Wall> {
     let beyond = |value: f64, end: f64| (-value).max(value - end).max(0.0);
     let gap = |wall: &Wall| {
         let from_start = plan(at) - wall.start;
-        let along = beyond(from_start.dot(direction(wall)), wall.length());
+        let u = from_start.dot(direction(wall));
+        let length = wall.length();
+        let along = beyond(u, length);
         let across = beyond(from_start.dot(inward(wall)), wall.thickness());
-        along.hypot(across) + beyond(at.z - wall.base, wall.highest())
+        let top = gables::height_at(wall, u.clamp(0.0, length));
+        along.hypot(across) + beyond(at.z - wall.base, top - wall.base)
     };
     let walls = walls_of(plans).map(|wall| (gap(wall), wall));
     let nearest = walls.min_by(|(a, _), (b, _)| a.total_cmp(b));

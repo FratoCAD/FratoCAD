@@ -730,6 +730,12 @@ fn the_whole_row_waits_and_returns_to_its_station() {
         };
         let mut notes = said.notes.iter();
         assert!(notes.any(|n| n.en.contains(why)), "{:?}", said.notes);
+        assert!(
+            !said
+                .notes
+                .iter()
+                .any(|n| n.en.starts_with("Work by hand is gone"))
+        );
         for piece in row(&s, "plate") {
             let p = s.place(piece).unwrap();
             assert_volume(&mut s, piece, (p.high[0] - p.low[0]) * 160. * 60.);
@@ -1283,7 +1289,14 @@ fn reopen(s: &mut Session) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tied.frato");
     run(s, "file.save", json!({"path":path}));
-    run(s, "file.open", json!({"path":path}));
+    let opened = run(s, "file.open", json!({"path":path}));
+    assert!(
+        !opened
+            .notes
+            .iter()
+            .any(|n| n.en.contains("The stop that the file")),
+        "{opened:?}"
+    );
 }
 
 const DOOR_AT_2300: &str = r#"{"wall":1,"opening":1,"position":2300}"#;
@@ -2068,6 +2081,11 @@ fn a_timber_without_a_near_successor_is_named_with_its_work() {
     assert_eq!(worked(&mut s, kept), [10000, 10600]);
     assert!(s.place(gone).is_none());
     assert!(
+        !out.notes
+            .iter()
+            .any(|n| n.en.starts_with("Work by hand is gone"))
+    );
+    assert!(
         out.notes
             .iter()
             .any(|n| n.en.contains(&format!("#{lost} (on #{gone} "))),
@@ -2075,6 +2093,33 @@ fn a_timber_without_a_near_successor_is_named_with_its_work() {
     );
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(worked(&mut s, gone), [10000, 10600]);
+
+    // Ten are named. The eleventh is only counted in the short notice.
+    let mut last = lost;
+    for at in (1200..=3000).step_by(200) {
+        last = recess(
+            &mut s,
+            gone,
+            json!({"side":"top","at":at,"length":60,"depth":12}),
+        );
+    }
+    let out = run(
+        &mut s,
+        "floor.frame",
+        json!({"floor":1,"spacing":1500,"spacing_from":"end"}),
+    );
+    let warnings: Vec<_> = out
+        .notes
+        .iter()
+        .filter(|n| n.en.starts_with("Work by hand is gone"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{out:?}");
+    assert!(
+        warnings[0]
+            .en
+            .ends_with(&format!(": #{last} (#{gone} Deckenbalken).")),
+        "{out:?}"
+    );
 }
 
 /// The roof battens of the first side from the eaves up, each course with its pieces from the left.
@@ -2828,6 +2873,13 @@ fn work_on_a_line_keeps_its_wood_when_its_timber_changes_and_after_opening() {
                 "{name}, opened {opened}: {found:?}, by hand {by_hand:?}"
             );
             assert_eq!(listed(&mut s), screws, "{name}, opened {opened}");
+            if matches!(name, "between" | "beside" | "one again" | "one again, door") {
+                // Both pilots, or the whole waiting row, are still one job.
+                assert_eq!(s.joints().len(), 1, "{name}, opened {opened}");
+                if name == "between" {
+                    assert!(references_of(&s, 1).is_empty());
+                }
+            }
         }
     }
 }

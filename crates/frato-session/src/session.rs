@@ -79,6 +79,7 @@ pub struct Session {
     /// What the command at work mirrors where it stands, and in which plane. Its next step takes that away.
     pub(crate) mirrored: Option<(BTreeSet<ElementId>, Plane)>,
     pub(crate) path: Option<PathBuf>,
+    pub(crate) last_folder: Option<PathBuf>,
     pub(crate) exports: crate::exports::Exports,
     /// Entries of the file that this version does not know; written back unchanged.
     pub(crate) extras: BTreeMap<String, Vec<u8>>,
@@ -191,6 +192,7 @@ impl Session {
             mirrored: None,
             visibility: Visibility::default(),
             path: None,
+            last_folder: None,
             extras: BTreeMap::new(),
             rest: BTreeMap::new(),
             exports: Default::default(),
@@ -917,6 +919,10 @@ impl CommandHost for Session {
             outcome.details.extend(folded);
             outcome
         })
+    }
+
+    fn drawing_folder(&self) -> Option<PathBuf> {
+        self.last_folder.clone()
     }
 
     fn document(&self) -> DocumentState {

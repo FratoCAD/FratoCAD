@@ -21,7 +21,7 @@ use crate::changing::{Keep, Measures, change_measures};
 use crate::constructions::{Construction, drop_deleted, named};
 use crate::doc::{Doc, FileDoc, Opened};
 use crate::element_screws;
-use crate::fit::{Fit, names};
+use crate::fit::{Fit, MOST_NAMED, names};
 use crate::geometry::Geometry;
 use crate::joints::{self, not_to_move, said, told};
 use crate::lengthening::{Change, End as Moves, LengthTargets, REACHED, Target as LengthTarget};
@@ -436,7 +436,7 @@ impl Session {
         let mirrored = self.mirrored.take();
         let (hung, held) = (self.hung_by_hand(), self.held_dormers());
         let mut outcome = Outcome::default();
-        let apply = |doc: &mut Doc| {
+        let settle = |doc: &mut Doc| {
             doc.know_named();
             change(doc, &mut outcome)?;
             crate::roof_plan::ties::refresh(&before, doc, &mut outcome)?;
@@ -445,7 +445,12 @@ impl Session {
             {
                 return Err(CommandError::Refused(why));
             }
-            crate::pegs::release(&before.model, &mut doc.model, &mut outcome.notes)?;
+            crate::pegs::release(
+                &before.model,
+                &mut doc.model,
+                &mut outcome.notes,
+                &mut doc.receipts,
+            )?;
             needless::go(&before, doc, &mut outcome.notes)?;
             doc.pieces_let_go(&before);
             // Pruning a file cannot recover missing points. An edit still has their
@@ -483,11 +488,20 @@ impl Session {
             doc.aids = aids;
             let gone = dimensions.saturating_sub(doc.aids.count_dimensions());
             outcome.notes.extend(say_dimensions_gone(gone));
+            for joint in doc.model.joints() {
+                check_work(&doc.model, joint)?;
+            }
             Ok::<_, CommandError>(plans)
         };
         // What follows from the change belongs to the same step, so that step stays open until the end.
         let step = key.as_deref().unwrap_or("settled");
-        let plans = self.history.edit_merging(name.clone(), step, apply)?;
+        let apply = |doc: &mut Doc| {
+            doc.receipts = Receipts::default();
+            let result = settle(doc);
+            let receipts = std::mem::take(&mut doc.receipts);
+            result.map(|plans| (plans, receipts))
+        };
+        let (plans, receipts) = self.history.edit_merging(name.clone(), step, apply)?;
         self.part_sheets_go_over((&name, step), &before, &mut outcome.notes);
         self.part_sheets_turn((&name, step), &before, mirrored.as_ref());
         let after = self.history.snapshot();
@@ -495,6 +509,7 @@ impl Session {
             // What was undone cannot come back any more, and others may get its numbers.
             self.covers.retain(|id| before.contains(*id));
             record_changes(&before, &after, &mut outcome);
+            receipts.say(&before, &after.model, &mut outcome);
             crate::roof_plate_clashes::say(&before, &after, &self.engine.borrow(), &mut outcome);
             self.clean_selection();
             self.document_changed();
@@ -559,6 +574,9 @@ impl Session {
         } else {
             frato_doc::History::new_unsaved(doc)
         };
+        if let Some(file) = &path {
+            self.last_folder = file.parent().map(PathBuf::from);
+        }
         self.path = path;
         self.extras = opened.extras;
         self.rest = opened.rest;
@@ -714,6 +732,7 @@ impl Session {
         }
         .map_err(failed)?;
         self.history.mark_saved();
+        self.last_folder = path.parent().map(PathBuf::from);
         self.path = Some(path);
         let mut outcome = Outcome {
             notes: self.catalog.differences.clone(),
@@ -952,6 +971,7 @@ impl Session {
                             joint.id, loss.de
                         ),
                     ));
+                    doc.receipts.named(&outcome.notes, [joint.id]);
                 }
                 drop_deleted(doc, &mut outcome.notes)?;
                 say_smaller(&before, &doc.model, &by_rule, &mut outcome.notes);
@@ -1438,8 +1458,11 @@ impl Session {
             if let Some(id) = already_there(&doc.model, &params) {
                 return Err(same_there(id));
             }
-            clear_ridge(&mut doc.model, &params, &mut outcome.notes)?;
+            let gone = clear_ridge(&mut doc.model, &params, &mut outcome.notes)?;
             let id = doc.model.add_joint(params).map_err(model_error)?;
+            for old in gone {
+                doc.receipts.replace(old, id);
+            }
             doc.model.bind(id, None, None);
             crate::constructions::tie(doc, std::iter::once(id), None);
             ties.set(doc, id, None)?;
@@ -1976,6 +1999,7 @@ impl Session {
             move |doc, outcome| {
                 for id in &ids {
                     doc.model.remove_joint(*id).map_err(model_error)?;
+                    doc.receipts.retire(*id);
                     doc.element_screws.deleted_by_hand(*id);
                 }
                 doc.constructions.restore_shoulders(&mut doc.model)?;
@@ -2512,6 +2536,119 @@ fn attribute_name(field: &str) -> Message {
     }
 }
 
+/// Facts of this edit only. Keep the actual notices: a rebuild may
+/// discard its remarks or be tried on a copy whose notes never go out.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Receipts {
+    retired: BTreeSet<JointId>,
+    replacements: Vec<(JointId, JointId)>,
+    notices: Vec<(Message, Vec<JointId>)>,
+}
+
+impl PartialEq for Receipts {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Receipts {
+    pub fn include(&mut self, other: Self) {
+        self.retired.extend(other.retired);
+        self.replacements.extend(other.replacements);
+        self.notices.extend(other.notices);
+    }
+
+    pub fn retire(&mut self, id: JointId) {
+        self.retired.insert(id);
+    }
+
+    pub fn replace(&mut self, old: JointId, new: JointId) {
+        self.replacements.push((old, new));
+    }
+
+    /// Just after the notice, with only the numbers it actually lists.
+    pub fn named(&mut self, notes: &[Message], ids: impl IntoIterator<Item = JointId>) {
+        if let Some(note) = notes.last() {
+            self.notices.push((note.clone(), ids.into_iter().collect()));
+        }
+    }
+
+    fn say(self, before: &Doc, after: &Model, outcome: &mut Outcome) {
+        let removed = outcome.removed.iter().filter_map(|item| match item {
+            ObjectRef::Joint(id) => Some(JointId(*id)),
+            _ => None,
+        });
+        let mut removed = removed.peekable();
+        if removed.peek().is_none() {
+            return;
+        }
+        let mut known = before.made_joints();
+        known.extend(self.retired);
+        // Several lengths of one edge can be joined in succession.
+        let mut carried = BTreeSet::new();
+        for (old, new) in self.replacements.into_iter().rev() {
+            if after.joint(new).is_some() || carried.contains(&new) {
+                carried.insert(old);
+            }
+        }
+        known.extend(carried);
+        let sent: BTreeSet<_> = outcome.notes.iter().map(|n| (&n.en, &n.de)).collect();
+        for (note, ids) in self.notices {
+            if sent.contains(&(&note.en, &note.de)) {
+                known.extend(ids);
+            }
+        }
+        let lost = removed.filter(|id| !known.contains(id));
+        let jobs = lost.filter_map(|id| before.model.joint(id));
+        let jobs: Vec<_> = jobs
+            .map(|j| format!("{} ({})", j.id, names(&before.model, &j.elements())))
+            .collect();
+        if !jobs.is_empty() {
+            let more = jobs.len().saturating_sub(MOST_NAMED);
+            let shown = jobs
+                .iter()
+                .take(MOST_NAMED)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ");
+            let (en, de) = if more == 0 {
+                (shown.clone(), shown)
+            } else {
+                for group in jobs.chunks(MOST_NAMED) {
+                    let list = group.join("; ");
+                    outcome.details.push(Message::new(
+                        format!("Lost work and former timbers: {list}."),
+                        format!("Entfallene Bearbeitungen und bisherige Hölzer: {list}."),
+                    ));
+                }
+                (
+                    format!("{shown} and {more} more"),
+                    format!("{shown} und {more} weitere"),
+                )
+            };
+            // Some callers show only the first few notes.
+            outcome.notes.insert(0, Message::new(
+                format!("Work by hand is gone. Undo brings it back. Joint numbers and their former timbers: {en}."),
+                format!("Bearbeitungen von Hand sind entfallen. Rückgängig holt sie zurück. Verbindungsnummern und ihre bisherigen Hölzer: {de}."),
+            ).warning());
+        }
+    }
+}
+
+fn check_work(model: &Model, joint: &Joint) -> Result<(), CommandError> {
+    model.check_joint_record(joint).map_err(|why| {
+        let id = joint.id;
+        let part = match why {
+            ModelError::UnknownElement(part) => model.called(part),
+            _ => joint.elements().into_iter().map(|p| model.called(p)).collect::<Vec<_>>().join(", "),
+        };
+        refused(
+            format!("Joint {id} ({part}): the work no longer fits its timbers or its stop. Nothing changed."),
+            format!("Verbindung {id} ({part}): Die Bearbeitung passt nicht mehr zu ihren Hölzern oder ihrem Anschlag. Nichts geändert."),
+        )
+    })
+}
+
 /// Settles the model's fixings and cuts, also when a join is tried on a copy.
 pub(crate) fn finish_model_change(
     before: &Doc,
@@ -2678,4 +2815,194 @@ fn called_so(name: &str, count: usize, mode: &str) -> Message {
             plural(count, "Teil", "Teile")
         ),
     )
+}
+
+#[cfg(all(test, feature = "kernel"))]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod transaction {
+    use super::*;
+    use frato_command::CommandHost;
+    use frato_timber::{Binding, EdgeStop, FurtherPiece};
+
+    fn wall() -> Session {
+        let mut s = Session::new(Arc::new(crate::KernelGeometry));
+        s.execute(
+            "wall.create",
+            &json!({"start":[0,0,0],"end":[6000,0,0],"build_up":"frame"}),
+        )
+        .unwrap();
+        s.execute("edit.select", &json!({"elements":[1]})).unwrap();
+        s
+    }
+
+    #[test]
+    fn only_unexplained_losses_warn_even_when_the_count_stays_the_same() {
+        let mut s = wall();
+        for at in [500, 1000] {
+            s.execute(
+                "joint.recess",
+                &json!({"elements":[1],"side":"top","at":at,"length":60,"depth":12}),
+            )
+            .unwrap();
+        }
+        s.execute("joint.edit", &json!({"joint":1,"enabled":false}))
+            .unwrap();
+        s.execute("floor.create",&json!({"outline":[[0,0,0],[6000,0,0],[6000,4000,0],[0,4000,0]],"height":2500,"along":[0,1,0],"spacing":500,"above":"none"})).unwrap();
+        s.execute(
+            "floor.opening",
+            &json!({"floor":1,"at":[2750,2000,0],"width":900,"length":1200}),
+        )
+        .unwrap();
+        let made = s.history.state().made_joints();
+        assert!(made.contains(&JointId(3)));
+        let name = || Message::new("Change", "Ändern");
+        let alarms = |out: &Outcome| {
+            out.notes
+                .iter()
+                .filter(|n| n.en.starts_with("Work by hand is gone"))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let count = s.history.state().model.joints().count();
+        // A receipt on a refused working copy cannot cover the loss in the next edit.
+        let failed = s.bring(name(), None, |doc, _| {
+            doc.receipts.retire(JointId(2));
+            Err(refused("Stop", "Halt"))
+        });
+        assert!(failed.is_err());
+        for case in [
+            "balanced",
+            "disabled",
+            "filtered",
+            "replacement",
+            "failed replacement",
+            "both",
+        ] {
+            let out = s
+                .bring(name(), None, |doc, out| {
+                    let id = JointId(if case == "disabled" { 1 } else { 2 });
+                    let cut = doc.model.remove_joint(id).unwrap();
+                    out.notes
+                        .push(Message::new("Other loss", "Anderer Verlust"));
+                    match case {
+                        "balanced" => {
+                            let other = doc.model.remove_joint(JointId(3)).unwrap();
+                            doc.model.add_joint(other.params).unwrap();
+                            doc.model.add_joint(cut.params).unwrap();
+                        }
+                        "filtered" => {
+                            doc.receipts.named(&out.notes, [id]);
+                            out.notes.clear();
+                        }
+                        "replacement" | "failed replacement" => {
+                            let new = doc.model.add_joint(cut.params).unwrap();
+                            doc.receipts.replace(id, new);
+                            if case == "failed replacement" {
+                                doc.model.remove_joint(new).unwrap();
+                            }
+                        }
+                        "both" => {
+                            doc.model.remove_joint(JointId(1)).unwrap();
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let found = alarms(&out);
+            if case == "balanced" {
+                assert_eq!(s.history.state().model.joints().count(), count);
+            }
+            assert_eq!(
+                found.len(),
+                usize::from(case != "replacement"),
+                "{case}: {out:?}"
+            );
+            if let Some(note) = found.first() {
+                let expected = match case {
+                    "disabled" => "#1 (#1 Schwelle)",
+                    "both" => "#1 (#1 Schwelle); #2 (#1 Schwelle)",
+                    _ => "#2 (#1 Schwelle)",
+                };
+                assert!(
+                    note.is_warning
+                        && note.en.ends_with(&format!(": {expected}."))
+                        && note.de.ends_with(&format!(": {expected}.")),
+                    "{case}: {note:?}"
+                );
+            }
+            for cmd in ["edit.undo", "edit.redo", "edit.undo"] {
+                assert!(alarms(&s.execute(cmd, &json!({})).unwrap()).is_empty());
+            }
+        }
+        for (cmd, args) in [
+            ("joint.delete", json!({"joint":2})),
+            ("edit.delete", json!({"elements":[1]})),
+        ] {
+            let out = s.execute(cmd, &args).unwrap();
+            assert!(alarms(&out).is_empty(), "{out:?}");
+            s.execute("edit.undo", &json!({})).unwrap();
+        }
+    }
+
+    #[test]
+    fn bad_final_work_cannot_take_a_history_step() {
+        let mut s = wall();
+        s.execute("fastener.create", &json!({"kind":"screw","diameter":6,"hole":5,"length":40,"count":2,"along":[1,0,0],"spacing":1000,"only_selected":true,"start":[1000,0,30],"direction":[0,-1,0]})).unwrap();
+        s.execute(
+            "joint.end_cut",
+            &json!({"element":1,"end":"end","tilt":0.3}),
+        )
+        .unwrap();
+        s.history.mark_saved();
+        let before = s.history.snapshot();
+        let selection = s.selection();
+        let steps = s.history.undo_len();
+        for fault in ["stop", "duplicate", "missing piece"] {
+            let result = s.bring(Message::new("Change", "Ändern"), None, |doc, out| {
+                out.notes.push(Message::new("Discard", "Verwerfen"));
+                let model = &mut doc.model;
+                let mut row = model.remove_joint(JointId(1)).unwrap();
+                if fault == "missing piece" {
+                    // put_back_joint checks the main timber, not a further piece.
+                    let mut cut = model.remove_joint(JointId(2)).unwrap();
+                    cut.enabled = false;
+                    cut.pieces.push(FurtherPiece {
+                        of: ElementId(1),
+                        id: ElementId(999),
+                    });
+                    model.put_back_joint(cut).unwrap();
+                    return Ok(());
+                }
+                // The setters would already tidy or refuse these. Pass the
+                // would-be final record straight to the transaction's check.
+                let JointParams::Fastener(p) = &mut row.params else {
+                    panic!()
+                };
+                p.elements
+                    .push(ElementId(if fault == "stop" { 2 } else { 1 }));
+                row.bound = (fault == "stop").then_some(Binding::Single {
+                    to: EdgeStop::LineStart,
+                });
+                check_work(model, &row)
+            });
+            let CommandError::Refused(reason) = result.unwrap_err() else {
+                panic!()
+            };
+            let (id, part) = if fault == "missing piece" {
+                (2, 999)
+            } else {
+                (1, 1)
+            };
+            assert!(
+                reason.en.contains(&format!("Joint #{id} (#{part}")),
+                "{reason:?}"
+            );
+            assert!(reason.de.contains(&format!("Verbindung #{id} (#{part}")));
+            assert!(Arc::ptr_eq(&before, &s.history.snapshot()));
+            assert_eq!(s.history.undo_len(), steps);
+            assert!(!s.history.modified());
+            assert_eq!(s.selection(), selection);
+        }
+    }
 }

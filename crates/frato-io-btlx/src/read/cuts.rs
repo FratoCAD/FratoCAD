@@ -3,7 +3,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use frato_geom::{Convex, DVec2, DVec3, Frame, Plane};
+use frato_geom::{Aabb, Convex, DVec2, DVec3, Frame, Plane};
 use frato_timber::tenon_strokes;
 
 use super::Gone;
@@ -90,12 +90,95 @@ pub(super) fn read(
 fn share(cut: &Gone, blank: &Convex) -> Option<f64> {
     let gone = match cut {
         Gone::Behind(plane) => blank.in_front(plane)?,
-        Gone::Between(planes) => planes
-            .iter()
-            .try_fold(blank.clone(), |left, plane| left.in_front(plane))?,
+        Gone::Between(planes) => clipped(planes, blank)?,
         Gone::Bore { .. } => return Some(blank.volume() / 2.0),
     };
     Some(gone.volume())
+}
+
+fn clipped(faces: &[Plane], blank: &Convex) -> Option<Convex> {
+    faces
+        .iter()
+        .try_fold(blank.clone(), |left, plane| left.in_front(plane))
+}
+
+/// BTLx 2.1, pp. 46–47: with a right internal angle, length follows the rotated X,
+/// width follows Y, and the limits refer to those axes. Neither has to be longer.
+/// Two pockets may therefore describe the same plane from different corners and
+/// with different axes. Rounding leaves a sliver where the second cut meets the first.
+/// Reuse common faces of pockets whose extents overlap, only within this part.
+#[derive(Default)]
+struct Pockets {
+    earlier: Vec<(Aabb, Vec<Plane>)>,
+    pairs: usize,
+}
+
+/// A separate set of cuts only when a pocket really changes. The original remains
+/// available until the timber with the shared planes has been built.
+pub(super) fn aligned_pockets(cuts: &[Gone], indices: &[usize], size: DVec3) -> Option<Vec<Gone>> {
+    if indices.len() < 2 {
+        return None;
+    }
+    let blank = Convex::block(DVec3::ZERO, size)?;
+    let mut pockets = Pockets::default();
+    let mut candidate = None;
+    for &index in indices {
+        if let Some(Gone::Between(faces)) = cuts.get(index)
+            && let Some(aligned) = pockets.align(faces, &blank)
+        {
+            let changed = candidate.get_or_insert_with(|| cuts.to_vec());
+            *changed.get_mut(index)? = Gone::Between(aligned);
+        }
+    }
+    candidate
+}
+
+impl Pockets {
+    fn align(&mut self, faces: &[Plane], blank: &Convex) -> Option<Vec<Plane>> {
+        // Bound the work on files with thousands of pockets in a single part.
+        self.pairs += self.earlier.len();
+        if self.pairs > 200_000 {
+            return None;
+        }
+        let wood = clipped(faces, blank)?;
+        let bounds = Aabb::around(wood.corners().iter().copied())?;
+        let mut aligned = Vec::with_capacity(faces.len());
+        let mut shared = 0;
+        for face in faces {
+            // Same sense, and no more than a micron apart anywhere in the blank:
+            // the difference of the signed distances is affine, so the corners suffice.
+            let same = |other: &&Plane| {
+                face.normal().dot(other.normal()) >= crate::bounds::SAME
+                    && blank.corners().iter().all(|&at| {
+                        (face.signed_distance(at) - other.signed_distance(at)).abs() <= 0.001
+                    })
+            };
+            let mut candidates = self
+                .earlier
+                .iter()
+                .filter(|(area, _)| area.overlaps(&bounds))
+                .flat_map(|(_, planes)| planes);
+            if let Some(other) = candidates.find(same) {
+                // Recess::tool takes the first two independent normals for its axes.
+                // A far wall rounded separately would turn the shared walls away again.
+                aligned.insert(shared, *other);
+                shared += 1;
+            } else {
+                aligned.push(*face);
+            }
+        }
+        let changed = if aligned != faces {
+            let volume = clipped(&aligned, blank)?.volume();
+            if volume <= NOTHING || volume > blank.volume() * (1.0 - ALL) {
+                return None;
+            }
+            Some(aligned.clone())
+        } else {
+            None
+        };
+        self.earlier.push((bounds, aligned));
+        changed
+    }
 }
 
 type Cuts = Option<(Vec<Gone>, bool)>;

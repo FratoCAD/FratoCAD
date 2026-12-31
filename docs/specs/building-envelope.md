@@ -18,7 +18,7 @@ One row for each wall between two corners, side of a roof, floor and opening, al
 
 - **Wall**: length of its outer face from corner to corner, times foot to top, under a roof up to its slope. **Floor**: its outline. **Roof**: each side within the outline, along the slope, without overhang and verge. **Body**: its largest face.
 - **Opening**: the rough opening in which the frame stands, without plaster and lining [2]; in a roof width by length up the slope.
-- **Dormer**: front, both cheeks and its own roof as the studs and slopes give them; what it takes from the roof is off there. Its window is a row without a U-value.
+- **Dormer**: front, both cheeks and its own roof as the studs and slopes give them; what it takes from the roof is off there. Its window is a row without a U-value. Name it separately: the opening number applies to a roof light, not a dormer window. Work out the missing contribution separately (1.32 × 0.58 m at Uw 1.5 gives 1.1484 W/K); the total stays unknown.
 - An opening that lies before the end of a wall across is divided like the wall, by its area on each side; only what lies in a part that is listed counts. Walls that are listed only partly are named with the area that is missing.
 - **Gross** is with, **net** without the openings. Openings for stairs and chimneys are taken off too and have no row.
 

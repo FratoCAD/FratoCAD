@@ -153,11 +153,12 @@ fn misses(cut: &Cut, corners: &[DVec3; 4]) -> bool {
 /// A cylindrical post can reach its greatest width between edges. Test each
 /// such point against the solved cuts, not the box around what used to be there.
 fn remains(part: &Part, at: DVec3) -> Option<bool> {
-    let Shape::Cylinder { frame, height, .. } = &part.blank else {
-        return None;
+    let (along, length) = match &part.blank {
+        Shape::Cylinder { frame, height, .. } => (frame.point_to_local(at).z, *height),
+        Shape::Body { .. } => (at.x, part.gross_length()),
+        _ => return None,
     };
-    let along = frame.point_to_local(at).z;
-    if along < 0.0 || along > *height {
+    if along < 0.0 || along > length {
         return Some(false);
     }
     for cut in &part.cuts {
@@ -248,11 +249,12 @@ pub(crate) fn section_at(
         let world = (right * point.x + up * point.y).extend(level);
         post.frame.point_to_local(world)
     };
-    let untouched = || {
-        let corners = corners.map(local);
-        part.cuts.iter().all(|cut| misses(&cut.cut, &corners))
-    };
-    if part.cuts.is_empty() || untouched() {
+    let local_corners = corners.map(local);
+    let (start, end) = (-part.extension.0, post.length() + part.extension.1);
+    let between_ends = local_corners
+        .iter()
+        .all(|p| p.x >= start - 1e-8 && p.x <= end + 1e-8);
+    if between_ends && part.cuts.iter().all(|cut| misses(&cut.cut, &local_corners)) {
         return Ok(PostSection::of(axis, round.unwrap_or(corners)));
     }
 
@@ -266,11 +268,19 @@ pub(crate) fn section_at(
     for face in &body.faces {
         match &face.surface {
             Surface::Plane(_) => {}
-            Surface::Cylinder { .. } if !matches!(part.blank, Shape::Body { .. }) => {}
+            Surface::Cylinder { .. }
+                if !matches!(part.blank, Shape::Body { .. }) || post.profile().is_some() => {}
             _ => return Err(missing()),
         }
     }
     let mut points = Vec::new();
+    // At a butt joint both end faces count, even if no edge crosses the plane.
+    points.extend(
+        body.vertices
+            .iter()
+            .copied()
+            .filter(|p| (post.frame.point_to_world(*p).z - level).abs() < 1e-8),
+    );
     for edge in &body.edges {
         crossings(edge, &post.frame, level, &mut points).ok_or_else(missing)?;
     }

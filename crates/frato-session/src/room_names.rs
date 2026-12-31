@@ -565,20 +565,28 @@ impl Session {
         let number = room.number;
         let title = Message::new("Name a room", "Raum benennen");
         self.edit(title, None, |doc, outcome| {
-            // Those that wait for a wall to be moved back and have the same name are meant as well.
-            let is_other = |own: &RoomName| match rooms.place_of(own.place()) {
-                Some((room, _)) => room + 1 != number,
-                None => name.is_empty() || own.name != name,
-            };
             let heated = room.given.and_then(|at| doc.rooms.get(at)?.heated);
-            // What waited under this name brings what was said of its heating.
-            let mut waited = rooms.astray.iter().map(|(_, own)| own);
-            let waited = waited.find(|own| !name.is_empty() && own.name == name);
-            let brought = waited
-                .and_then(|own| own.heated)
-                .filter(|_| heated.is_none());
+            // Only a new, unambiguous name can reclaim a waiting entry.
+            // Never discard another room's explicit heating to keep our own.
+            let mut matching = rooms.astray.iter().filter(|(_, own)| own.name == name);
+            let waited = matching.next().filter(|(_, own)| {
+                !name.is_empty()
+                    && name != room.name
+                    && matching.next().is_none()
+                    && (heated.is_none() || own.heated.is_none())
+            });
+            let brought = waited.and_then(|(_, own)| own.heated);
             let heated = heated.or(brought);
-            doc.rooms.retain(is_other);
+            let mut indices = 0..;
+            doc.rooms.retain(|own| {
+                if name.is_empty() {
+                    return rooms
+                        .place_of(own.place())
+                        .is_none_or(|(i, _)| i + 1 != number);
+                }
+                let index = indices.next();
+                index != room.given && index != waited.map(|(at, _)| *at)
+            });
             if !name.is_empty() || heated.is_some() {
                 if doc.rooms.len() >= MOST_NAMES {
                     return Err(refused(

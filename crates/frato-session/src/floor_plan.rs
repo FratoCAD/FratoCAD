@@ -1314,6 +1314,14 @@ impl FloorPlan {
                 format!("Girder {girder} crosses under opening {opening}."),
                 format!("Unterzug {girder} läuft unter der Öffnung {opening} durch."),
             ),
+            Note::NoGirderBearing(id) => Message::new(
+                format!("Check girder {id}: it has no usable bearing under the joists."),
+                format!("Unterzug {id} prüfen: Er trägt die Balken nicht ausreichend."),
+            ),
+            Note::ShortGirderBearing(id) => Message::new(
+                format!("Part of girder {id} was left out: no joist rests on it for 40 mm."),
+                format!("Ein Stück von Unterzug {id} entfällt: Kein Balken liegt dort 40 mm auf."),
+            ),
             Note::LongGirder(girder) => {
                 let (longest, longest_de) = whole(self.rules.longest);
                 Message::new(

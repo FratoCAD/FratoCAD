@@ -24,7 +24,7 @@ The key in the line opens whichever drawing is open in this window, also one ope
 
 At first an agent may not read or write any files. This also goes for commands such as `step`, `ifc` or `partsheet` that write a file.
 
-If you want to allow it, tick “Agents may read and write files in the drawing's folder”. This only works if the drawing is saved. Otherwise it says there: “Save the drawing first.” The folder in which the drawing lay when the access was switched on is allowed. If it lies in another one later, switch the access off and on again.
+If you want to allow it, tick “Agents may read and write files in the drawing's folder”. This only works if the drawing is saved. Otherwise it says there: “Save the drawing first.” Only the current drawing folder is allowed. After Save As in another folder, access moves there at once without reconnecting. A new drawing keeps the folder shown beside the tick. You can untick it even before saving. If the folder changes during a batch, send the remaining commands again.
 
 An agent has to give absolute paths, and they have to lie in a folder that is allowed. If none is allowed, there is no access to files.
 

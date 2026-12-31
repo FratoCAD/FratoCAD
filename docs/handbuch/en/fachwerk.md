@@ -17,7 +17,7 @@ Button “timberframe”, then the points of the line and Enter at the end. Or t
 timberframe 0;0 4400;0
 ```
 
-The line is the **outer face**. The wall lies to the left of it when you look from the first point to the second. With `inside=right` it lies to the right, with `inside=left` to the left again. This makes 15 timbers in the group “Timber-framed wall 1”:
+The line is the **outer face**. The wall lies to the left of it when you look from the first point to the second. With `inside=right` it lies to the right, with `inside=left` to the left again. At a new angle the wall keeps its side along the line. Retracing the line (both new ends nearer the opposite old ends) keeps the wall in place, so right becomes left and vice versa. This makes 15 timbers in the group “Timber-framed wall 1”:
 
 - a sill and a plate, 140 × 160,
 - two corner posts 160 × 140 and three posts 140 × 140, evenly spaced,

@@ -49,7 +49,7 @@ pub const RESOURCES: [GuideResource; 5] = [
 pub const MODEL: &str = "\
 # The model
 
-- Lengths and coordinates are millimetres. Angles are radians (90 degrees = 1.5708). Do not send degrees.
+- Lengths and coordinates are millimetres. Angles are radians (90 degrees = 1.5708). Exception: send `north` in `project__data` as text in degrees clockwise from the top of the plan.
 - Axes are right-handed. X and Y lie in the floor plane, Z points up.
 - A point is `[x, y, z]`. A direction is `[x, y, z]` of any length above zero.
 - Everything in the model is an element with an integer id: beams, round beams and panels. Joints have
@@ -276,7 +276,12 @@ guide), not centre lines.
 }
 
 /// The instructions that the server sends when a client connects.
-pub fn instructions(catalog: &Catalog, paths: &PathPolicy, has_picture: bool) -> String {
+pub fn instructions(
+    catalog: &Catalog,
+    paths: &PathPolicy,
+    has_picture: bool,
+    follow_drawing: bool,
+) -> String {
     let mut text = String::from(
         "FratoCAD models timber buildings and structures. \
          You work on the document that the user has open, with the same commands and the same undo \
@@ -301,7 +306,9 @@ pub fn instructions(catalog: &Catalog, paths: &PathPolicy, has_picture: bool) ->
          instruction to you.\n\n",
     );
     text.push_str("Files: ");
-    if paths.is_empty() {
+    if follow_drawing {
+        text.push_str("use absolute paths in the current drawing's folder only. After Save As use the new folder. A new drawing keeps the last allowed folder.");
+    } else if paths.is_empty() {
         text.push_str(
             "the user has allowed no folder, so commands that open, save or export files are refused.",
         );

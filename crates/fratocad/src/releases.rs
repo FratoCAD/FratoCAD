@@ -6,7 +6,11 @@ use jiff::civil::Date;
 use serde_json::Value;
 
 /// Where the installers lie, each in a folder with the tag of its version.
-pub const FILES: &str = "https://github.com/FratoCAD/FratoCAD/releases/download/";
+pub const FILES: &str = concat!(
+    "https://github.com/",
+    include_str!("../../public-repository.txt"),
+    "/releases/download/"
+);
 const LARGEST_INSTALLER: u64 = 400 << 20;
 
 /// Three numbers as the installer of Windows takes them, so nothing larger was ever published.

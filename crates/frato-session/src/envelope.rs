@@ -482,7 +482,7 @@ impl<'a> Drawn<'a> {
             own.map(move |wall| (wall.id.0, (wall, plan.wall_name(wall.id.0, language))))
         });
         let openings = plans_of(plans).flat_map(|(_, plan)| &plan.set.openings);
-        let mut shares = as_built(plans, None);
+        let mut shares = as_built(doc, None);
         shares.extend(dormers_as_built(plans, None));
         Self {
             doc,
@@ -908,6 +908,12 @@ impl Session {
         let lacks = match (&worked_out, kind) {
             _ if u.or(reckoned).is_some() => None,
             (Some(own), _) => own.why_none(),
+            (None, Kind::Roof)
+                if let Part::Roof(n, _) = piece.part
+                    && !drawn.roofs.get(&n)?.timbers =>
+            {
+                Some(crate::u_value::inactive_layers(n))
+            }
             (None, Kind::Roof) => Some(Message::new("no layers", "keine Schichten")),
             (None, _) => Some(Message::new("not typed", "nicht eingetragen")),
         };
@@ -1525,8 +1531,15 @@ fn say_rows(rows: &[Row]) -> Vec<Message> {
         ));
     }
     let mut lacking: Vec<Message> = Vec::new();
+    let mut dormer_windows = Vec::new();
     for row in rows {
         let Some(why) = &row.lacks else { continue };
+        if matches!(row.source, Part::DormerWindow(..)) {
+            if !dormer_windows.contains(&row.part) {
+                dormer_windows.push(row.part.clone());
+            }
+            continue;
+        }
         let own = Message::new(
             format!("{} ({})", row.part.en, why.en),
             format!("{} ({})", row.part.de, why.de),
@@ -1534,6 +1547,13 @@ fn say_rows(rows: &[Row]) -> Vec<Message> {
         if !lacking.contains(&own) {
             lacking.push(own);
         }
+    }
+    if !dormer_windows.is_empty() {
+        let Message { en, de, .. } = joined(&dormer_windows);
+        out.push(Message::new(
+            format!("Without a U-value: {en}. You cannot enter a U-value for a dormer window. Work out its heat loss per degree separately (area × Uw in W/K)."),
+            format!("Ohne U-Wert: {de}. Für Gaubenfenster lässt sich kein U-Wert eintragen. Wärmeverlust je Grad gesondert berechnen (Fläche × Uw in W/K)."),
+        ));
     }
     if !lacking.is_empty() {
         let Message { en, de, .. } = joined(&lacking);

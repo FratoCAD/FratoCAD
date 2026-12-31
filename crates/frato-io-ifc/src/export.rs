@@ -961,7 +961,7 @@ pub fn export_ifc<W: Write>(
             });
         }
     }
-    hardware.iter().try_for_each(hardware::check)?;
+    hardware::check(hardware)?;
     let doc = settings.document_id.as_str();
     let mut out = Out {
         w: BufWriter::new(writer),

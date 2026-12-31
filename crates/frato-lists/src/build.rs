@@ -882,6 +882,21 @@ pub fn build_list(
     let place = |own: &ListLayout, field: ColumnField| {
         own.columns.iter().position(|spec| spec.field == field)
     };
+    // A formula such as price/count needs complete prices just as a price column does.
+    let price_at = own.columns.iter().rposition(|spec| {
+        spec.field
+            .parts()
+            .iter()
+            .any(|field| matches!(field, ColumnField::Price | ColumnField::OrderPrice))
+    });
+    if is_priced
+        && !all_priced
+        && place(&own, ColumnField::Unpriced).is_none()
+        && let Some(at) = price_at
+    {
+        own.columns
+            .insert(at + 1, ColumnSpec::new(ColumnField::Unpriced));
+    }
     if is_partly_weighed
         && place(&own, ColumnField::Unweighed).is_none()
         && let Some(at) = place(&own, ColumnField::Weight)
@@ -948,7 +963,7 @@ pub fn build_list(
             .any(|field| matches!(field, ColumnField::Weight | ColumnField::WeightEach));
         // Parts that differ stay apart where their number is shown, even if the rest reads the same. So do those with
         // and without a weight, or the weight of a row would be that of some of its parts.
-        let mut index: HashMap<(Option<usize>, bool, Vec<String>), usize> = HashMap::new();
+        let mut index: HashMap<_, usize> = HashMap::new();
         let mut merged: Vec<Row> = Vec::new();
         for row in rows {
             let key: Vec<String> = keyed
@@ -956,7 +971,13 @@ pub fn build_list(
                 .map(|spec| shown(&cell_of(spec, &row, &no_totals)))
                 .collect();
             let is_weighed = shows_weight && row.weight_each.is_some();
-            let key = (row.class.filter(|_| is_numbered), is_weighed, key);
+            let is_priced = price_at.is_some() && row.price.is_some();
+            let key = (
+                row.class.filter(|_| is_numbered),
+                is_weighed,
+                is_priced,
+                key,
+            );
             match index.get(&key).copied().and_then(|i| merged.get_mut(i)) {
                 Some(target) => target.merge(&row),
                 None => {

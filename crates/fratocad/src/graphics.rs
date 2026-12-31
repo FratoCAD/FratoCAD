@@ -8,6 +8,7 @@ use eframe::wgpu::{AdapterInfo, Backend, Backends, Instance, MemoryHints};
 use frato_command::{
     Choice, CommandGroup, CommandSpec, Fallback, Message, ParamKind, ParamSpec, Text,
 };
+use frato_viewport::gpu::with_windows_compiler;
 use serde_json::Value;
 
 pub const INTERFACE: &str = "interface";
@@ -156,6 +157,7 @@ pub fn decide(
 
 fn setup(interface: Interface) -> WgpuSetupCreateNew {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor = with_windows_compiler(setup.instance_descriptor);
     setup.instance_descriptor.backends = interface.backends();
     let usual = Arc::clone(&setup.device_descriptor);
     setup.device_descriptor = Arc::new(move |adapter| {
@@ -214,6 +216,16 @@ pub fn no_window(error: &eframe::Error) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::wgpu::Dx12Compiler;
+
+    #[test]
+    fn every_interface_takes_the_shader_compiler_of_windows() {
+        for interface in Interface::ALL {
+            let instance = setup(interface).instance_descriptor;
+            let compiler = instance.backend_options.dx12.shader_compiler;
+            assert!(matches!(compiler, Dx12Compiler::Fxc), "{interface:?}");
+        }
+    }
 
     #[test]
     fn the_command_line_goes_first_and_what_is_not_there_is_replaced_and_said() {

@@ -1113,6 +1113,48 @@ fn prices_follow_the_unit_of_the_price_and_a_sum_says_what_it_leaves_out() {
     assert!(close(num(&t.totals[column(t, "price")]), 35.96));
     assert!(close(num(&t.totals[column(t, "unpriced")]), 2.0));
 
+    // Two posts under one name, only the C24 priced: 0.0288 * 450 = 12.96
+    // for that one, not 6.48 apiece. Even a formula alone must say what is missing.
+    let pair = [
+        items[0].clone(),
+        bar_part(4, "Pfosten", "GL24h", 120.0, 240.0, 1000.0),
+    ];
+    for fields in [
+        "name;count;price;=price/count",
+        "name;count;=order_price/count",
+    ] {
+        let quote = ListLayout {
+            columns: fields
+                .split(';')
+                .map(|key| ColumnSpec::new(ColumnField::from_key(key)))
+                .collect(),
+            merge_equal: true,
+            grand_total: true,
+            ..ListLayout::default()
+        };
+        let t = build_priced(&pair, &quote, &rows).table;
+        assert_eq!(t.rows.len(), 2);
+        assert!(close(num(&t.totals[column(&t, "unpriced")]), 1.0));
+        let each = fields.split(';').count() - 1;
+        let known: Vec<_> = t
+            .rows
+            .iter()
+            .filter_map(|row| match row.cells[each] {
+                Cell::Number { value, .. } => Some(value),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(known.len(), 1);
+        assert!(close(
+            known[0],
+            if fields.contains("order_price") {
+                16.20
+            } else {
+                12.96
+            }
+        ));
+    }
+
     // 1 m at 1.004 is written 1.00 on each of three lines, so the sum is 3.00 and not 3.01.
     let lines: Vec<_> = (1..=3)
         .map(|id| bar_part(id, &format!("L{id}"), "Latte", 40.0, 60.0, 1000.0))

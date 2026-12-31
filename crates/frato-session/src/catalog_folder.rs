@@ -863,6 +863,23 @@ impl Session {
     }
 
     fn get_materials(&mut self, incoming: Vec<Material>, prices: bool) -> Result<usize> {
+        let add = |rows: &mut Vec<_>| Self::import_rows(rows, incoming.clone(), prices);
+        self.edit_materials(true, add)?;
+        Ok(incoming.len())
+    }
+
+    /// Keep writes the named row even if it is unchanged in the drawing.
+    pub(crate) fn edit_materials(
+        &mut self,
+        importing: bool,
+        edit: impl Fn(&mut Vec<Material>) -> Result<()>,
+    ) -> Result<()> {
+        let mut kept = self.profile_materials().to_vec();
+        edit(&mut kept)?;
+        if !importing && self.catalog.settings.is_none() {
+            self.set_profile_materials(kept);
+            return Ok(());
+        }
         let file = self
             .catalog
             .settings
@@ -877,35 +894,43 @@ impl Session {
             }
             None => Map::new(),
         };
-        let mut kept = self.profile_materials().to_vec();
         // Compare both ways, including order (alias precedence) and a deleted last row.
-        let disk: Vec<Material> = settings
+        let mut disk: Vec<Material> = settings
             .get("materials")
             .cloned()
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| broken(file, invalid()))?
             .unwrap_or_default();
-        if disk.len() != self.catalog.baseline.len()
-            || !disk
-                .iter()
-                .zip(&self.catalog.baseline)
-                .all(|(row, known)| row.checked().as_ref() == Some(known))
-        {
+        for row in &mut disk {
+            *row = row.checked().ok_or_else(|| stale(file))?;
+        }
+        if importing && disk != self.catalog.baseline {
             return Err(stale(file));
         }
-        let count = incoming.len();
-        let initial = kept.len();
+        edit(&mut disk)?;
+        if importing && disk == self.catalog.baseline && kept == self.profile_materials() {
+            return Ok(());
+        }
+        settings.insert(
+            "materials".into(),
+            serde_json::to_value(&disk).map_err(|_| failed(file, invalid()))?,
+        );
+        let bytes = serde_json::to_vec_pretty(&settings).map_err(|_| failed(file, invalid()))?;
+        make(file.parent().ok_or_else(no_profile)?)?;
+        commit(file, old.as_deref(), &bytes, MIB, |_| true)?;
+        self.materials_saved(&disk);
+        self.catalog.committed = Some(kept.clone());
+        self.set_profile_materials(kept);
+        Ok(())
+    }
+
+    fn import_rows(kept: &mut Vec<Material>, incoming: Vec<Material>, prices: bool) -> Result<()> {
         for mut row in incoming {
             if !prices {
                 row.price = None;
             }
-            if let Some(local) = self
-                .materials
-                .profile()
-                .iter()
-                .find(|local| same_name(&row.name, &local.name))
-            {
+            if let Some(local) = kept.iter().find(|local| same_name(&row.name, &local.name)) {
                 if !prices {
                     row.price = local.price;
                 }
@@ -919,20 +944,7 @@ impl Session {
         if kept.len() > MAX_ROWS {
             return Err(too_many_rows());
         }
-        if initial == kept.len() {
-            return Ok(count);
-        }
-        settings.insert(
-            "materials".into(),
-            serde_json::to_value(&kept).map_err(|_| failed(file, invalid()))?,
-        );
-        let bytes = serde_json::to_vec_pretty(&settings).map_err(|_| failed(file, invalid()))?;
-        make(file.parent().ok_or_else(no_profile)?)?;
-        commit(file, old.as_deref(), &bytes, MIB, |_| true)?;
-        self.materials_saved(&kept);
-        self.catalog.committed = Some(kept.clone());
-        self.set_profile_materials(kept);
-        Ok(count)
+        Ok(())
     }
 
     fn get_group(&mut self, group: Group) -> Result<()> {

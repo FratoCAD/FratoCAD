@@ -132,7 +132,8 @@ impl Session {
             ));
         }
         need_some(parts.len(), out)?;
-        let hardware = self.hardware_for(args, with_auxiliary, &only)?;
+        let written = included.iter().map(|id| id.0);
+        let hardware = self.hardware_for(args, with_auxiliary, written, |item, _| item)?;
         let language = self.csv.language;
         let of_steel = hardware.iter().map(|item| {
             let name = item.pieces.first();

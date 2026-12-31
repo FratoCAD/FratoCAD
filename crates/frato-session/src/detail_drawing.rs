@@ -344,6 +344,7 @@ struct Taken {
     drawn: Drawn,
     /// The parts of the user's own among it.
     elements: Vec<ElementId>,
+    reported: BTreeSet<ElementId>,
     notes: Vec<Message>,
 }
 
@@ -355,6 +356,8 @@ struct There {
     keys: BTreeSet<String>,
     /// Parts of the user's own that are parts of the wall now.
     elements: Vec<ElementId>,
+    /// Named as taken without their work in the note sent after store_group.
+    reported: BTreeSet<ElementId>,
 }
 
 /// Builds the place with the detail that was drawn there: its parts belong to the wall from now on. Walls
@@ -373,7 +376,12 @@ fn build_there(
         return Ok(());
     }
     for id in there.elements {
-        doc.model.remove_element(id).map_err(model_error)?;
+        let removed = doc.model.remove_element(id).map_err(model_error)?;
+        if there.reported.contains(&id) {
+            for joint in removed.joints {
+                doc.receipts.retire(joint.id);
+            }
+        }
     }
     let name = there.detail.as_deref();
     let chosen = name.and_then(|name| group.find(&[place.situation], name));
@@ -573,8 +581,9 @@ fn said<'a>(drawn: &Drawn, parts: impl Iterator<Item = &'a DrawnPart>) -> (Vec<M
 }
 
 /// A few of them by name, and how many there are more.
+const NAMED: usize = 5;
+
 fn some_of(names: &[String]) -> (String, String) {
-    const NAMED: usize = 5;
     let list = names.iter().take(NAMED).cloned().collect::<Vec<_>>();
     let list = list.join(", ");
     match names.len().saturating_sub(NAMED) {
@@ -835,6 +844,7 @@ impl Session {
         let Taken {
             mut drawn,
             elements,
+            reported,
             notes,
         } = taken;
         // Drawn on from what stood there, the detail stays the same one. Its parts have kept their numbers then.
@@ -860,6 +870,7 @@ impl Session {
         let there = There {
             detail: (!is_usual).then(|| named.clone()),
             keys: self.keys_at(&place),
+            reported,
             elements,
         };
         let mut outcome = self.store_group(title, group, false, |doc, group, notes| {
@@ -952,6 +963,7 @@ impl Session {
             .map(|((part, _), id)| (id, part))
             .collect();
         let (mut unfit, mut cut) = (Vec::new(), Vec::new());
+        let mut reported = BTreeSet::new();
         let mut elements: Vec<ElementId> = Vec::new();
         let by_rule = doc.constructions.iter().flat_map(|c| c.joints());
         let by_rule: BTreeSet<JointId> = by_rule.collect();
@@ -983,6 +995,9 @@ impl Session {
             };
             last = last.max(number);
             if worked.contains(&id) {
+                if cut.len() < NAMED {
+                    reported.insert(id);
+                }
                 cut.push(doc.model.called(id));
             }
             elements.extend((!is_own.contains(&id)).then_some(id));
@@ -1029,6 +1044,7 @@ impl Session {
         };
         Ok(Taken {
             drawn,
+            reported,
             elements,
             notes,
         })

@@ -758,11 +758,17 @@ impl Session {
     }
 
     /// The height in the world that the sheets of a permit call ±0.00.
-    pub(crate) fn permit_zero(&self) -> f64 {
-        let doc = self.history.state();
-        let walls = walls_of(doc);
-        // Which way the house lies is no matter of heights.
-        zero_of(&self.storeys_on(doc, &floors_of(doc), Lie::along(&walls)))
+    pub(crate) fn permit_zero(&self, stage: crate::building::Stage) -> Option<f64> {
+        let original = self.history.state();
+        let doc = original.at_stage(stage);
+        self.permit_house(&doc, stage.is_change())
+            .map(|house| house.zero)
+    }
+
+    /// A change plan can still show the demolition when nothing will be left standing.
+    fn permit_house<'a>(&'a self, staged: &'a Doc, change: bool) -> Option<House<'a>> {
+        self.house_of(staged)
+            .or_else(|| self.house_of(self.history.state()).filter(|_| change))
     }
 
     /// Looks at the whole house, or at the single timbers and panels if there are neither walls nor roofs; none if there is

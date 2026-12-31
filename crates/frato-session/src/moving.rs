@@ -19,6 +19,7 @@ use crate::modelling::finish_copies;
 use crate::params::{Args, bad, need};
 use crate::passed_by::{MORE, listed};
 use crate::recipe::{Motion, Recipe};
+use crate::rooms::{WallEnds, WallKey};
 use crate::session::Session;
 use crate::specs::{choice, p};
 use crate::wall_plan::{direction, inward};
@@ -577,10 +578,28 @@ impl Session {
         let ids = need(args.elements("elements"), "elements")?.to_vec();
         let (by, note) = self.shift(args, &ids)?;
         let step = Message::new("Move", "Verschieben");
-        told_with(
+        let selected: BTreeSet<_> = ids.iter().copied().collect();
+        let moved: BTreeSet<_> = self
+            .history
+            .state()
+            .constructions
+            .iter()
+            .filter(|c| matches!(c.recipe, Recipe::Walls(_)))
+            .flat_map(|c| c.whole_units(|id| selected.contains(&id)))
+            .map(WallKey::Wall)
+            .collect();
+        let before = (!moved.is_empty()).then(|| WallEnds::of(self.history.state()));
+        let mut outcome = told_with(
             self.set_in_motion(step, ids, Motion::Move(by), self.takes_along(args)),
             note,
-        )
+        )?;
+        if let Some(before) = before
+            && before.has_contact(&moved)
+        {
+            let after = WallEnds::of(self.history.state());
+            outcome.notes.extend(before.opened(&after, &moved));
+        }
+        Ok(outcome)
     }
 
     pub(crate) fn modify_rotate(&mut self, args: &Args) -> Result<Outcome, CommandError> {

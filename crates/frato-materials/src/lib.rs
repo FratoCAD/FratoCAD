@@ -692,6 +692,12 @@ impl Materials {
     /// The row a name stands for and the layer it came from. The exact name beats a word of the
     /// name, which beats a pattern; between equal hits the drawing beats the profile beats the folder beats the own rows.
     pub fn find(&self, name: &str) -> Option<(&Material, Layer)> {
+        self.matches(name)
+            .min_by_key(|(rank, layer, _)| (*rank, *layer))
+            .map(|(_, layer, row)| (row, layer))
+    }
+
+    fn matches(&self, name: &str) -> impl Iterator<Item = (Rank, Layer, &Material)> + Clone {
         let hits = [
             (
                 Layer::Drawing,
@@ -713,14 +719,10 @@ impl Materials {
             ),
             (Layer::Own, own_index().find(name), own_rows()),
         ];
-        let best = hits
-            .into_iter()
-            .filter_map(|(layer, hit, rows)| {
-                let (rank, at) = hit?;
-                Some((rank, layer, rows.get(at)?))
-            })
-            .min_by_key(|(rank, layer, _)| (*rank, *layer));
-        best.map(|(_, layer, row)| (row, layer))
+        hits.into_iter().filter_map(|(layer, hit, rows)| {
+            let (rank, at) = hit?;
+            Some((rank, layer, rows.get(at)?))
+        })
     }
 
     /// The row that has exactly this name (either language, or one of its aliases that is no pattern), looked for
@@ -896,16 +898,31 @@ impl Materials {
         self.find(name).map(|(row, _)| row.density)
     }
 
-    /// The price of a name. A price is looked for on its own: in the row of the drawing if somebody set one
-    /// there, else in the profile or folder. The shipped rows have none.
+    /// Look for a price in layer order. A grade alone can price another name
+    /// of the same product, not a different product containing that grade.
     pub fn price(&self, name: &str) -> Option<Price> {
-        let at = |index: &Index, rows: &[Material]| {
-            let (_, at) = index.find(name)?;
-            rows.get(at)?.price
+        let mut hits = self.matches(name);
+        let (best, _, product) = hits
+            .clone()
+            .min_by_key(|(rank, layer, _)| (*rank, *layer))?;
+        // KVH C24 identifies the product by KVH. A trailing C24 alone does not
+        // identify a workshop product with an exact name of its own.
+        let shipped = |name: &str| {
+            let key = normal(name);
+            let exact = |key: &str| own_index().exact.get(key).map(|(_, at)| *at);
+            exact(&key).or_else(|| words(&key).next().and_then(exact))
         };
-        at(&self.drawing_index, &self.drawing)
-            .or_else(|| at(&self.profile_index, &self.profile))
-            .or_else(|| at(&self.folder_index, &self.folder))
+        hits.find_map(|(rank, _, row)| {
+            let price = row.price?;
+            if rank == best {
+                return Some(price);
+            }
+            if rank != 1 {
+                return None;
+            }
+            let at = shipped(name)?;
+            (shipped(&product.name) == Some(at) && shipped(&row.name) == Some(at)).then_some(price)
+        })
     }
 
     /// Whether any row of the drawing, profile or folder has a price: only then do lists get a price column.

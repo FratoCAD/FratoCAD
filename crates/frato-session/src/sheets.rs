@@ -176,8 +176,8 @@ static SPECS: &[CommandSpec] = &[
             ),
             p(
                 "only_stale",
-                "Only parts whose sheet is out of date or missing",
-                "Nur Teile, deren Blatt veraltet ist oder fehlt",
+                "Only reprint out-of-date sheets",
+                "Nur veraltete Blätter neu drucken",
                 ParamKind::Flag,
                 Fallback::Flag(false),
             ),
@@ -307,6 +307,73 @@ pub(crate) struct SheetRequest {
 }
 
 impl SheetRequest {
+    /// What a correction run leaves out, also when it writes no file.
+    fn skipped(&mut self, chosen: &[&Group], printed: &BTreeMap<u32, String>, stale: &Stale) {
+        let mut parts = 0;
+        let mut unknown = 0;
+        let mut labels = Vec::new();
+        for group in chosen {
+            if let Some(number) = group.number {
+                if printed.contains_key(&number) {
+                    unknown += usize::from(stale.uncertain.contains(&number));
+                    continue;
+                }
+                labels.push(number.to_string());
+            } else {
+                labels.extend(group.ids.iter().map(ToString::to_string));
+            }
+            parts += group.ids.len();
+        }
+        if parts == 0 && unknown == 0 {
+            return;
+        }
+        // Groups are in number order; different parts may still bear the same number.
+        labels.dedup();
+        let mut en = Vec::new();
+        let mut de = Vec::new();
+        if parts > 0 {
+            let first = labels.chunks(10).next().unwrap_or_default().join(", ");
+            let more = labels.len().saturating_sub(10);
+            let (rest, weitere) = if more > 0 {
+                (format!(" and {more} more"), format!(" und {more} weitere"))
+            } else {
+                Default::default()
+            };
+            en.push(format!(
+                "{parts} {} no sheet: {first}{rest}.",
+                plural(parts, "production part has", "production parts have")
+            ));
+            de.push(format!(
+                "{parts} {} kein Blatt: {first}{weitere}.",
+                plural(parts, "Fertigungsteil hat", "Fertigungsteile haben")
+            ));
+            self.details.extend(labels.chunks(10).map(|chunk| {
+                let list = chunk.join(", ");
+                Message::new(
+                    format!("Without a sheet: {list}."),
+                    format!("Ohne Blatt: {list}."),
+                )
+            }));
+        }
+        if unknown > 0 {
+            en.push(format!(
+                "Unknown print state: {unknown} {}.",
+                plural(unknown, "sheet", "sheets")
+            ));
+            de.push(format!(
+                "Stand unbekannt: {unknown} {}.",
+                plural(unknown, "Blatt", "Blätter")
+            ));
+        }
+        en.push("For a full print, turn off both sheet filters.".to_owned());
+        de.push("Für den vollständigen Druck beide Blattfilter ausschalten.".to_owned());
+        if let Some(note) = self.note.take() {
+            en.push(note.en);
+            de.push(note.de);
+        }
+        self.note = Some(Message::new(en.join(" "), de.join(" ")).warning());
+    }
+
     pub(crate) fn omit(&mut self, group: &Group, why: &'static str) {
         self.left.extend(group.ids.iter().map(|id| (*id, why)));
     }
@@ -364,6 +431,16 @@ impl Session {
                 let name = doc.model.called(id);
                 let (why, grund) = match doc.model.element(id).filter(aid) {
                     Some(e) if e.is_bought || windows.contains(&id) => ("bought in", "zugekauft"),
+                    Some(_)
+                        if doc
+                            .number(PRODUCTION, id)
+                            .is_some_and(|n| doc.printed.contains_key(&n)) =>
+                    {
+                        (
+                            "auxiliary, no longer a production part",
+                            "Hilfsteil, kein Fertigungsteil mehr",
+                        )
+                    }
                     Some(_) => ("auxiliary part", "Hilfsteil"),
                     None => ("not a production part", "kein Fertigungsteil"),
                 };
@@ -382,6 +459,12 @@ impl Session {
             request.note = Some(Message::new(en, de).warning());
         }
         if chosen.is_empty() {
+            if ids.is_empty() && !self.history.state().printed.is_empty() {
+                return Err(refused(
+                    "The printed parts are no longer production parts and get no sheet.",
+                    "Die gedruckten Teile sind keine Fertigungsteile mehr und bekommen kein Blatt.",
+                ));
+            }
             return Err(CommandError::Refused(request.note.unwrap_or_else(|| Message::new(
                 "There is no production part to draw: auxiliary elements and what is bought get no sheet.",
                 "Es gibt kein Teil zum Zeichnen: Hilfshölzer und Zugekauftes bekommen kein Blatt.",
@@ -424,6 +507,7 @@ fn pages(print: &str) -> usize {
 #[derive(Debug, Default)]
 struct Stale {
     unknown: usize,
+    uncertain: BTreeSet<u32>,
     numbers: Vec<u32>,
     /// A number has several sheets if its parts differ.
     pages: usize,
@@ -700,34 +784,49 @@ impl Session {
             .iter()
             .map(|(id, _)| self.history.state().model.called(*id))
             .collect();
-        if args.flag("only_stale") == Some(true) {
-            let stale = self.stale_parts(&groups, &plan, true).numbers;
-            let printed = &self.history.state().printed;
-            let is_right = |number: &u32| printed.contains_key(number) && !stale.contains(number);
+        let only_stale = args.flag("only_stale") == Some(true);
+        if only_stale {
+            let stale = self.stale_parts(&groups, &plan);
+            request.skipped(&chosen, &self.history.state().printed, &stale);
             chosen.retain(|group| {
-                let current = group.number.is_some_and(|number| is_right(&number));
-                if current {
-                    // Plain parts are not part of an only_worked row, even on a full run.
-                    let plain = only_worked
-                        && self
-                            .sheet_row(&plan, group, group.first(), false)
-                            .is_ok_and(|row| self.is_plain(&plan, group, &row));
-                    if !plain {
-                        missing.push(group.label());
-                    } else if let Some(saved) = group.number.and_then(|n| printed.get(&n)) {
-                        crate::exports::mark(crate::exports::Mark::Part(
-                            group.first().0,
-                            saved.clone(),
-                        ));
-                    }
-                    request.omit(group, "current");
+                if group
+                    .number
+                    .is_some_and(|n| stale.numbers.binary_search(&n).is_ok())
+                {
+                    return true;
                 }
-                !current
+                // Plain parts are not part of an only_worked row, even on a full run.
+                if only_worked
+                    && let Ok(row) = self.sheet_row(&plan, group, group.first(), false)
+                    && self.is_plain(&plan, group, &row)
+                {
+                    crate::exports::mark(crate::exports::Mark::Part(
+                        group.first().0,
+                        self.history.state().stamp(&row.fingerprint(), false),
+                    ));
+                } else {
+                    missing.push(group.label());
+                }
+                request.omit(group, "not stale");
+                false
             });
             if chosen.is_empty() {
+                if scope.is_empty() && !stale.numbers.is_empty() {
+                    let list = stale
+                        .numbers
+                        .iter()
+                        .take(10)
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(request.refused(
+                        format!("Cannot reprint: these out-of-date sheets no longer belong to production parts: {list}."),
+                        format!("Kein Nachdruck: Diese veralteten Blätter gehören zu keinen Fertigungsteilen mehr: {list}."),
+                    ));
+                }
                 return Err(request.refused(
-                    "No sheet is out of date and none is missing.",
-                    "Kein Blatt ist veraltet, und keines fehlt.",
+                    "No out-of-date sheet to reprint for the chosen production parts.",
+                    "Kein veraltetes Blatt für die gewählten Fertigungsteile zum Nachdrucken.",
                 ));
             }
         }
@@ -852,6 +951,19 @@ impl Session {
         let labelled: Vec<(String, &Sheet)> = labelled.collect();
         request.check(&sheets.iter().map(|(g, _)| *g).collect::<Vec<_>>())?;
         let files = write_sheets(&path, format, &labelled)?;
+        if only_stale {
+            let count = sheets.len();
+            notes.push(Message::new(
+                format!(
+                    "Reprinted {count} out-of-date {}.",
+                    plural(count, "sheet", "sheets")
+                ),
+                format!(
+                    "{count} {} neu gedruckt.",
+                    plural(count, "veraltetes Blatt", "veraltete Blätter")
+                ),
+            ));
+        }
         notes.extend(files_note(&files));
 
         notes.extend(block_note(
@@ -1003,14 +1115,17 @@ impl Session {
     }
 
     /// Compares the parts with their last sheets.
-    fn stale_parts(&self, groups: &[Group], plan: &Plan, renew: bool) -> Stale {
+    fn stale_parts(&self, groups: &[Group], plan: &Plan) -> Stale {
         let mut stale = Stale::default();
         for (number, print) in &self.history.state().printed {
             let own = groups.iter().filter(|group| group.number == Some(*number));
             let count = pages(print);
             match self.matching_sheets(plan, own, print) {
                 State::Current => stale.right += count,
-                State::Unknown if !renew => stale.unknown += count,
+                State::Unknown => {
+                    stale.unknown += count;
+                    stale.uncertain.insert(*number);
+                }
                 _ => {
                     stale.numbers.push(*number);
                     stale.pages = stale.pages.saturating_add(count);
@@ -1029,7 +1144,8 @@ impl Session {
             pages: stale_pages,
             right,
             unknown: sheets,
-        } = self.stale_parts(&groups, &plan, false);
+            ..
+        } = self.stale_parts(&groups, &plan);
         let numbers: BTreeSet<u32> = groups.iter().filter_map(|group| group.number).collect();
         let never: Vec<u32> = (numbers.into_iter())
             .filter(|number| !printed.contains_key(number))

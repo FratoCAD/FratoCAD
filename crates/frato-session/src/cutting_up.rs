@@ -53,7 +53,7 @@ static KINDS: [Choice; 4] = [
     choice(CUT, "Plain cut", "Einfacher Schnitt"),
     choice("half_lap", "Half lap", "Gerades Blatt"),
     choice("scarf", "Scarf", "Schräges Blatt"),
-    choice("hooked", "Hooked scarf", "Hakenblatt"),
+    choice("hooked", "Hooked lap", "Hakenblatt"),
 ];
 
 static SPECS: &[CommandSpec] = &[spec(

@@ -17,6 +17,7 @@ roofs that cut each other: `roof.md`, section 7. All of it builds on `roof.md`, 
   Values: `width` over the studs, `height` (at the front, from the main roof up to its own), `pitch`, `overhang`, layers and
   the window; `kind` once there is more than one. Its **depth is not asked**, it follows from height and pitches. With its
   number it is changed or removed.
+- Changing the side keeps the distance up the slope unless a new one is given. Without a station on the new side, the front is centred along the eaves. Refuse a front whose middle falls outside the chosen slope, even if it fits on another. If the move fails for lack of room, name the retained distance and how to change it.
 - It belongs to its roof as an opening does: it keeps its place seen from above, goes along when the roof is moved, lifted
   or copied, and stands under the roof in the list.
 - **`roof.join`** (dachverschneiden / joinroofs) takes two roofs. From then on a change of one works out the other too;

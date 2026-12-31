@@ -690,12 +690,31 @@ fn hardware_stays_out_when_it_is_not_wanted_or_only_holds_auxiliary_solids() {
             100.0,
             60.0,
         );
-        let bolt = json!({"start": [250, y + 50.0, 60], "direction": [0, 0, -1]});
-        run(&mut session, "fastener.create", bolt);
         [upper, lower]
     };
-    pair(0.0);
-    let aids = pair(1000.0);
+    let aids = pair(0.0);
+    let built = pair(1000.0);
+    let bolts = json!({"start":[250,50,60], "direction":[0,0,-1], "count":2,
+        "along":[0,1,0], "spacing":1000, "diameter":16});
+    run(&mut session, "fastener.create", bolts);
+    // Each bolt holds two 60 mm timbers. The first is at y=50,
+    // the second at y=50+1000, regardless of which parts are written.
+    let path = dir.path().join("both.ifc");
+    run(&mut session, "file.export_ifc", json!({"path": path}));
+    let file = Entities::read(&std::fs::read_to_string(path).unwrap());
+    let id_at = |y: f64| {
+        let bolts = file.all("IFCMECHANICALFASTENER");
+        let bolt = bolts
+            .iter()
+            .find(|bolt| {
+                let steel = file.measured(bolt);
+                ((steel.low.y + steel.high.y) / 2. - y).abs() < 1e-6
+            })
+            .unwrap();
+        bolt[0].clone()
+    };
+    let second = id_at(1050.);
+    assert_ne!(second, id_at(50.));
     run(
         &mut session,
         "edit.attributes",
@@ -705,7 +724,16 @@ fn hardware_stays_out_when_it_is_not_wanted_or_only_holds_auxiliary_solids() {
         (json!({}), 2, 1),
         (json!({"auxiliary": true}), 4, 2),
         (json!({"hardware": false}), 2, 0),
+        (json!({"parts":"selected"}), 1, 1),
     ] {
+        if more.get("parts").is_some() {
+            // First bolt: upper selected but auxiliary, lower built but
+            // not selected. Only the second bolt has a timber in the file.
+            let lower = json!({"elements":[aids[1]],"auxiliary":false});
+            run(&mut session, "edit.attributes", lower);
+            let chosen = json!({"elements":[aids[0],built[0]],"mode":"replace"});
+            run(&mut session, "edit.select", chosen);
+        }
         for (id, file) in [
             ("file.export_step", "a.step"),
             ("file.export_ifc", "a.ifc"),
@@ -719,7 +747,14 @@ fn hardware_stays_out_when_it_is_not_wanted_or_only_holds_auxiliary_solids() {
             let text = std::fs::read(dir.path().join(file)).unwrap();
             let text = String::from_utf8_lossy(&text);
             let bolts = match id {
-                "file.export_ifc" => text.matches("=IFCMECHANICALFASTENER(").count(),
+                "file.export_ifc" => {
+                    let file = Entities::read(&text);
+                    let bolts = file.all("IFCMECHANICALFASTENER");
+                    if more.get("parts").is_some() {
+                        assert_eq!(bolts[0][0], second);
+                    }
+                    bolts.len()
+                }
                 "file.export_mesh" => text.matches(r#""name":"Bolzen"#).count(),
                 _ => {
                     let solids = frato_kernel::from_step(&text).unwrap();

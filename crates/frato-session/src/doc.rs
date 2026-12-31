@@ -46,6 +46,8 @@ use crate::views::Views;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Doc {
     pub model: Model,
+    /// Only on the working copy, taken out before history sees the result.
+    pub receipts: crate::commands::Receipts,
     /// Bolts set at crossings, until positioned by hand. Undo knows their origin,
     /// a file does not: even a hand-set bolt can be exactly on the centre line.
     pub centred_bolts: BTreeSet<JointId>,
@@ -739,6 +741,7 @@ impl FileDoc {
         let (rooms, unfit) = names_from_file(&self.rooms);
         let (energy, energy_notes) = EnergySettings::from_file(self.energy);
         let mut doc = Doc {
+            receipts: Default::default(),
             centred_bolts: BTreeSet::new(),
             sawn: Sawn::default(),
             model: self.model,

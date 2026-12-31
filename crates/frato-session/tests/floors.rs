@@ -1297,6 +1297,66 @@ fn a_girder_carries_the_floor() {
     }
 }
 
+fn turn_all(s: &mut Session, degrees: f64) {
+    let ids: Vec<_> = s.elements().iter().map(|e| e.id).collect();
+    let turn = json!({"elements":ids,"centre":[0,0,0],"about":"z","angle":degrees.to_radians()});
+    run(s, "modify.rotate", turn);
+}
+
+/// A face touching the floor counts. The posts run from the lowest foot to 280 below the joists.
+#[test]
+fn only_walls_under_the_floor_set_the_feet_of_its_posts() {
+    for (x, foot) in [(4050, 1000.0), (4000, 0.0)] {
+        let (mut s, _) = Fake::session();
+        for (start, end, height) in [
+            ([0, 160, 1000], [4000, 160, 1000], 2500),
+            ([x, 1000, 0], [6000, 1000, 0], 3500),
+        ] {
+            let wall = json!({"start":start,"end":end,"height":height,"build_up":"frame"});
+            run(&mut s, "wall.create", wall);
+        }
+        let plan = json!({"outline":[[0,0,3500],[4000,0,3500],[4000,3600,3500],[0,3600,3500]],"along":[0,1,0]});
+        run(&mut s, "floor.create", plan);
+        let line = json!({"from":[500,1800,0],"to":[3500,1800,0]});
+        run(&mut s, "floor.girder", line);
+        for angle in [0.0, 23.0] {
+            if angle != 0.0 {
+                turn_all(&mut s, angle);
+            }
+            posts(&s, 2, foot, 3220.0);
+        }
+    }
+    fn posts(s: &Session, count: usize, foot: f64, head: f64) {
+        let own = floor_parts(s);
+        let posts = own.iter().filter(|(name, ..)| name.starts_with("Stütze "));
+        assert_eq!(posts.clone().count(), count);
+        for (_, length, low, high) in posts {
+            close(low.z, foot, 1e-6, "post foot");
+            close(high.z, head, 1e-6, "post head");
+            close(*length, head - foot, 1e-6, "post length");
+        }
+    }
+    let (mut s, _) = Fake::session();
+    for (a, b, y) in [(0, 8000, 0), (8000, 0, 5000)] {
+        let wall = json!({"start":[a,y,1000],"end":[b,y,1000],"height":1500,"build_up":"frame","side":"left"});
+        run(&mut s, "wall.create", wall);
+    }
+    let plan = json!({"outline":[[0,160,2500],[8000,160,2500],[8000,4840,2500],[0,4840,2500]],"along":[0,1,0]});
+    let told = run(&mut s, "floor.create", plan);
+    assert!(says(&told, "14 Balken liegen weniger als 40 mm"));
+    let line = json!({"from":[0,2500,0],"to":[8000,2500,0]});
+    run(&mut s, "floor.girder", line);
+    for angle in [0.0, 23.0] {
+        if angle != 0.0 {
+            turn_all(&mut s, angle);
+        }
+        posts(&s, 4, 1000.0, 2220.0);
+        run(&mut s, "wall.edit", json!({"wall":[1,2],"height":1700}));
+        posts(&s, 4, 1000.0, 2420.0);
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
 /// A house, and what its girder is in it.
 struct House {
     outline: &'static [[f64; 2]],
@@ -1799,6 +1859,63 @@ fn a_girder_between_two_walls_goes_where_their_faces_go() {
     }
 }
 
+fn courtyard() -> Value {
+    json!({"outline":[[0,0,0],[9000,0,0],[9000,5000,0],[6000,5000,0],
+        [6000,2000,0],[3000,2000,0],[3000,5000,0],[0,5000,0]]})
+}
+
+/// Only 3000 − x remains at each side of the courtyard. Each inner wall takes another 160.
+#[test]
+fn each_piece_beside_the_courtyard_must_be_long_enough() {
+    let wall = |x: i32| {
+        json!({"start":[x,2000,0],"end":[x,5000,0],"height":2500,
+        "build_up":"frame","side":"left"})
+    };
+    for (x, walls) in [(2800, false), (2700, true), (2700, false)] {
+        let (mut s, _) = Fake::session();
+        if walls {
+            for at in [3000, 6160] {
+                run(&mut s, "wall.create", wall(at));
+            }
+        }
+        let plan = json!({"outline":courtyard()["outline"],"height":2500,"along":[0,1,0]});
+        run(&mut s, "floor.create", plan);
+        let first = json!({"from":[0,3500,0],"to":[3000,3500,0]});
+        run(&mut s, "floor.girder", first);
+        let change = json!({"girder":1,"from":[x,3500,0],"to":[9000-x,3500,0]});
+        if x == 2800 || walls {
+            let before = state(&mut s);
+            run_err(&mut s, "floor.girder", change);
+            assert_eq!(state(&mut s), before);
+            continue;
+        }
+        run(&mut s, "floor.girder", change);
+        let beams = |s: &Session| {
+            floor_parts(s)
+                .into_iter()
+                .filter(|(name, ..)| name.starts_with("Unterzug "))
+        };
+        let edges: Vec<_> = beams(&s).map(|(_, _, a, b)| (a.x, b.x)).collect();
+        assert_eq!(edges, [(2700.0, 3000.0), (6000.0, 6300.0)]);
+        turn_all(&mut s, 23.0);
+        let lengths: Vec<_> = beams(&s).map(|(_, length, ..)| length).collect();
+        assert_eq!(lengths.len(), 2);
+        for length in lengths {
+            close(length, 300.0, 1e-6, "turned piece");
+        }
+        run(&mut s, "edit.undo", json!({}));
+        // The same walls added afterwards must not leave a beam in the gap.
+        run(&mut s, "wall.create", wall(3000));
+        assert_eq!(beams(&s).count(), 1);
+        let before = state(&mut s);
+        let error = run_err(&mut s, "wall.create", wall(6160));
+        assert!(
+            matches!(error,CommandError::Refused(m) if m.de.contains("Wand") && m.de.contains("Unterzug 1"))
+        );
+        assert_eq!(state(&mut s), before);
+    }
+}
+
 /// Two girders in one line in the legs of a U-shaped floor: when the outline becomes a full
 /// rectangle, matching girders become one and differing ones stop where they meet at the midpoint.
 #[test]
@@ -1918,14 +2035,18 @@ fn girders_in_the_legs_of_a_u_settle_when_the_floor_fills_in() {
 }
 
 /// Drawings of earlier versions have girders outside their floor. Here the file gets one by hand: the girder at 1000 of a
-/// floor of 8000 x 2000 and its posts are moved, once out of it and once half out.
+/// floor of 8000 x 2000 and its posts are moved beyond the floor, across its end or onto its edge.
 #[test]
 fn a_girder_outside_its_floor_waits_for_the_next_change() {
     let dir = tempfile::tempdir().unwrap();
     let format = newest();
     let gone = "Unterzug 1 ist entfallen";
     let shorter = "Unterzug 1 reichte über die Decke hinaus";
-    for ([x, y], note, length) in [([0.0, 2000.0], gone, 0.0), ([3000.0, 0.0], shorter, 5000.0)] {
+    for ([x, y], note, length) in [
+        ([0.0, 2000.0], gone, 0.0),
+        ([3000.0, 0.0], shorter, 5000.0),
+        ([0.0, 1050.0], gone, 8000.0), // 30 mm of bearing in an old file: no loss on a spacing edit.
+    ] {
         let (mut s, _) = Fake::session();
         let outline = [[0, 0, 0], [8000, 0, 0], [8000, 2000, 0], [0, 2000, 0]];
         let floor_there = json!({"outline": outline, "height": 2500, "along": [0, 1, 0]});
@@ -1971,12 +2092,71 @@ fn a_girder_outside_its_floor_waits_for_the_next_change() {
         ] {
             let told = run(&mut t, command, params);
             let said = told.notes.iter().filter(|own| own.de.contains(note));
-            assert_eq!(said.count(), 1, "{told:?}");
+            assert_eq!(said.count(), usize::from(length < 8000.0), "{told:?}");
             let beams = parts(&t, &floor(&t)).into_iter();
             let beams = beams.filter(|part| part.name == "Unterzug");
             assert_eq!(beams.map(|part| part.length).sum::<f64>(), length);
-            run(&mut t, "edit.undo", json!({}));
+            if command == "floor.frame" || length < 8000.0 {
+                run(&mut t, "edit.undo", json!({}));
+            }
             assert_eq!(state(&mut t), before);
+        }
+    }
+}
+
+/// Of 160, 80 rests at an edge, 60 at 20 outside and 30 at 50 outside. Flush needs the whole strip.
+#[test]
+fn girder_bearing_is_measured_on_each_wing_after_a_turn() {
+    let rect = |w: i32, h: i32| json!({"outline":[[0,0,0],[w,0,0],[w,h,0],[0,h,0]]});
+    let l = json!({"outline":[[0,0,0],[8000,0,0],[8000,3000,0],
+        [4000,3000,0],[4000,6000,0],[0,6000,0]]});
+    let e = json!({"outline":[[0,0,0],[9000,0,0],[9000,5000,0],[7000,5000,0],
+        [7000,2000,0],[5000,2000,0],[5000,4000,0],[4000,4000,0],
+        [4000,2000,0],[2000,2000,0],[2000,5000,0],[0,5000,0]]});
+    for (w, y, outline, place, expected) in [
+        (4000, 2500, rect(4000, 2450), "under", vec![]),
+        (4000, 2500, rect(4000, 2460), "under", vec![4000]),
+        (8000, 5900, rect(8000, 5880), "under", vec![8000]),
+        (6000, 0, rect(6000, 3000), "under", vec![6000]),
+        (6000, 3000, rect(6000, 3000), "under", vec![6000]),
+        (8000, 3000, l.clone(), "under", vec![8000]),
+        (8000, 3000, l.clone(), "walls", vec![7680]),
+        (8000, 3000, l, "flush", vec![4000]),
+        (9000, 2000, courtyard(), "under", vec![9000]),
+        (9000, 4000, e.clone(), "under", vec![1000, 2000, 2000]),
+        (9000, 4050, e, "under", vec![2000, 2000]),
+    ] {
+        let (mut s, _) = Fake::session();
+        // Two 160 walls take 320 from the beam under the joists.
+        let place = if place == "walls" {
+            let ring = RECTANGLE.map(|[x, y]| [x, if y == 0.0 { 0.0 } else { 6000.0 }]);
+            walls(&mut s, &ring, &json!({}));
+            "under"
+        } else {
+            place
+        };
+        let plan = json!({"outline":rect(w,6000)["outline"],"height":2500,"along":[0,1,0]});
+        run(&mut s, "floor.create", plan);
+        let line = json!({"from":[0,y,0],"to":[w,y,0],"place":place});
+        run(&mut s, "floor.girder", line);
+        let told = run(&mut s, "floor.edit", outline);
+        assert_eq!(says(&told, "Unterzug 1 ist entfallen"), expected.is_empty());
+        assert_eq!(says(&told, "Ein Stück von Unterzug 1 entfällt"), y == 4050);
+        run(&mut s, "floor.frame", json!({"spacing":600}));
+        for angle in [0.0, 23.0, 90.0, 180.0] {
+            if angle != 0.0 {
+                turn_all(&mut s, angle);
+            }
+            let mut lengths: Vec<_> = parts(&s, &floor(&s))
+                .iter()
+                .filter(|p| p.name == "Unterzug")
+                .map(|p| p.length.round() as i32)
+                .collect();
+            lengths.sort();
+            assert_eq!(lengths, expected, "{place} at {y}, turn {angle}");
+            if angle != 0.0 {
+                run(&mut s, "edit.undo", json!({}));
+            }
         }
     }
 }
@@ -1998,9 +2178,11 @@ fn what_is_cut_off_a_girder_is_said() {
     run(&mut s, "floor.create", json!({"along": [0, 1, 0]}));
     run(&mut s, "floor.girder", json!({"from": [1000, 2500, 0]}));
     let before = state(&mut s);
-    let out = json!({"girder": 1, "from": [0, 9000, 0], "to": [8000, 9000, 0]});
-    refused(&mut s, "floor.girder", &out);
-    assert_eq!(state(&mut s), before);
+    for y in [5050, 9000] {
+        let out = json!({"girder": 1, "from": [0, y, 0], "to": [8000, y, 0]});
+        refused(&mut s, "floor.girder", &out);
+        assert_eq!(state(&mut s), before);
+    }
 }
 
 /// The name of the parameter that is refused.

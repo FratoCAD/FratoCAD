@@ -743,9 +743,7 @@ impl Session {
             ));
         };
         let row = row.clone();
-        let mut rows = self.profile_materials().to_vec();
-        put(&mut rows, row)?;
-        self.set_profile_materials(rows);
+        self.edit_materials(false, |rows| put(rows, row.clone()))?;
         let mut outcome = Outcome::default();
         outcome.notes.push(Message::new(
             "Kept for all drawings.",
@@ -768,14 +766,11 @@ impl Session {
                     ),
                 ));
             }
-            let rows: Vec<Material> = self
-                .profile_materials()
-                .iter()
-                .filter(|row| !there(row))
-                .cloned()
-                .collect();
             let hung = self.hung_by_hand();
-            self.set_profile_materials(rows);
+            self.edit_materials(false, |rows| {
+                rows.retain(|row| !there(row));
+                Ok(())
+            })?;
             let mut outcome = Outcome::default();
             self.say_new_weights(&hung, &mut outcome.notes);
             return Ok(outcome);

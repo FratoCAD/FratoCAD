@@ -24,7 +24,7 @@ Der Schlüssel in der Zeile öffnet die Zeichnung, die gerade in diesem Fenster 
 
 Ein Agent darf zunächst keine Dateien lesen oder schreiben. Das gilt auch für Befehle wie `step`, `ifc` oder `einzelteil`, die eine Datei schreiben.
 
-Um das zu erlauben, „Agenten dürfen Dateien im Ordner der Zeichnung lesen und schreiben“ anhaken. Das geht nur, wenn die Zeichnung gespeichert ist. Sonst steht dort: „Dafür muss die Zeichnung gespeichert sein.“ Erlaubt ist der Ordner, in dem die Zeichnung beim Einschalten lag. Liegt sie später in einem anderen, den Zugang aus- und wieder einschalten.
+Um das zu erlauben, „Agenten dürfen Dateien im Ordner der Zeichnung lesen und schreiben“ anhaken. Das geht nur, wenn die Zeichnung gespeichert ist. Sonst steht dort: „Dafür muss die Zeichnung gespeichert sein.“ Erlaubt ist nur der aktuelle Zeichnungsordner. Nach „Speichern unter“ in einem anderen Ordner wechselt der Zugriff sofort dorthin, ohne neue Verbindung. Eine neue Zeichnung behält den Ordner neben dem Haken. Auch vor dem Speichern kannst du den Haken entfernen. Wechselt der Ordner in einer Befehlsfolge, die restlichen Befehle erneut senden.
 
 Ein Agent muss absolute Pfade angeben, und sie müssen in einem erlaubten Ordner liegen. Ist keiner erlaubt, gibt es keinen Dateizugriff.
 

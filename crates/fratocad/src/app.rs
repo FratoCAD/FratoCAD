@@ -985,6 +985,30 @@ impl App {
         self.window.model_changed();
     }
 
+    /// A settings write must not change the weight of an open drawing. Pick up the
+    /// other windows' rows only at a drawing boundary, before building the scene.
+    fn materials_for_drawing(&mut self) {
+        if self.session.drawing() == self.drawing {
+            return;
+        }
+        if let Some(rows) = self.session.take_committed_materials() {
+            self.on_disk.materials = rows;
+        }
+        let local = self.session.profile_materials();
+        if let Some((disk, rows)) =
+            settings::materials_for_drawing(&self.profile, &self.on_disk.materials, local)
+        {
+            let changed = rows != local;
+            self.session.materials_saved(&disk);
+            self.on_disk.materials = disk;
+            if changed {
+                self.session.set_profile_materials(rows.clone());
+                self.window.model_changed();
+            }
+            self.stored.materials = rows;
+        }
+    }
+
     /// Writes the settings once they have stayed the same for a moment and no button is down.
     fn save_settings(&mut self, ctx: &egui::Context) {
         // A catalogue Get already committed these rows. Do not write them again
@@ -1049,12 +1073,8 @@ impl App {
         if self.stored != self.on_disk {
             let saved = settings::save(&self.profile, &self.on_disk, &self.stored);
             if let Saved::Done(rows) = saved {
-                if rows != self.stored.materials {
-                    self.session.set_profile_materials(rows.clone());
-                    self.stored.materials = rows;
-                }
                 self.on_disk = self.stored.clone();
-                self.session.materials_saved(&self.on_disk.materials);
+                self.session.materials_saved(&rows);
             } else {
                 self.unwritten = Some(self.stored.clone());
                 if let Saved::Refused(why) = saved {
@@ -1329,6 +1349,7 @@ impl eframe::App for &mut App {
                 std::mem::take(&mut self.opened) || self.session.drawing() != self.drawing;
             self.loading |= is_other;
             let first = is_other || scene::is_blank(&self.scene);
+            self.materials_for_drawing();
             self.drawing = self.session.drawing();
             let drawn = self.session.scene();
             let shown = self.content.replace(drawn.content);
@@ -2084,6 +2105,75 @@ mod tests {
     use frato_viewport::Snap;
 
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_profile_write_does_not_change_the_weight_in_the_open_drawing() {
+        for (keep, expected) in [(Some(610), 610.), (Some(700), 700.), (None, 900.)] {
+            profile_write(keep, expected);
+        }
+    }
+
+    fn profile_write(keep: Option<u32>, expected: f64) {
+        let folder = tempfile::tempdir_in(".").unwrap();
+        let options = Options {
+            profile_folder: Some(folder.path().to_owned()),
+            ..Options::default()
+        };
+        let profile = options.profile();
+        let change = |density| {
+            let rows = json!({"materials":[{"name":"Larch","density":density}]});
+            std::fs::write(folder.path().join("settings.json"), rows.to_string()).unwrap();
+        };
+        change(610);
+        let stored = settings::load(&profile);
+        let context = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = App::new(&context, options, profile, stored, None);
+        // 4 m x 0.5 m x 0.5 m = one cubic metre, so the weight equals the density.
+        let beam =
+            json!({"start":[0,0,0],"end":[4000,0,0],"width":500,"height":500,"material":"Larch"});
+        app.session.execute("beam.create", &beam).unwrap();
+        let weight = |app: &mut App| {
+            let list = app.session.list("production", None).unwrap();
+            let at = list
+                .columns
+                .iter()
+                .position(|c| c.key == "weight_each")
+                .unwrap();
+            list.rows.first().unwrap().cells.get(at).unwrap().clone()
+        };
+        let before = weight(&mut app);
+        change(900);
+        app.stored.sides_parallel = !app.stored.sides_parallel;
+        app.flush_settings();
+        assert_eq!(weight(&mut app), before);
+        let path = folder.path().join("beam.csv");
+        app.session
+            .execute("list.export", &json!({"layout":"production","path":path}))
+            .unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains(";610,000;"));
+        let shelf = folder.path().join("Materialien");
+        std::fs::create_dir_all(&shelf).unwrap();
+        std::fs::write(shelf.join("Shop.csv"), "Name (en),Density\nBoard,550\n").unwrap();
+        let session = &mut app.session;
+        session.set_catalog_folder(Some(folder.path().to_owned()));
+        let mut run = |id, args: Value| session.execute(id, &args).unwrap();
+        if let Some(density) = keep {
+            run("material.set", json!({"name":"Larch","density":density}));
+            run("material.keep", json!({"name":"Larch"}));
+        }
+        run("catalog.get_materials", json!({"name":"Shop"}));
+        let disk = settings::load(&app.profile).materials;
+        assert!(disk.iter().map(|m| m.density).eq([expected, 550.]));
+        app.session
+            .execute("file.new", &json!({"discard":true}))
+            .unwrap();
+        app.materials_for_drawing();
+        app.session.execute("beam.create", &beam).unwrap();
+        assert!(
+            matches!(weight(&mut app), frato_command::Cell::Number {value, ..} if (value - expected).abs() < 1e-8)
+        );
+    }
 
     #[test]
     #[allow(clippy::unwrap_used, clippy::panic)]

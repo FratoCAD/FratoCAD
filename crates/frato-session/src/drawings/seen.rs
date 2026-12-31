@@ -288,10 +288,9 @@ impl Seen {
     /// The height in the world that a sheet of a permit calls ±0.00. On other plans there is none, and heights count from
     /// the zero of the project.
     pub fn zero(&self, session: &Session) -> Option<f64> {
-        let is_of_permit = |(_, request): (u64, &Request)| request.permit.is_some();
         *self.zero.get_or_init(|| {
-            let is_one = self.requests().any(is_of_permit);
-            is_one.then(|| session.permit_zero())
+            let permit = self.requests().find_map(|(_, request)| request.permit)?;
+            session.permit_zero(permit.stage)
         })
     }
 

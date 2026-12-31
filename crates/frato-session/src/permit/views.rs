@@ -9,7 +9,7 @@ use frato_drawing::{
     PermitSheet, Pitch, PlanInput, PlanPart, PlanView,
 };
 use frato_floor::OpeningKind;
-use frato_geom::{Areas, DVec2, DVec3, Mesh, Plane};
+use frato_geom::{Areas, DVec2, DVec3, Frame, Mesh, Plane};
 use frato_timber::{Element, ElementId, Model};
 
 use super::house::{House, Slope};
@@ -256,15 +256,12 @@ impl Session {
         let original = self.history.state();
         let doc = original.at_stage(ask.stage);
         let change = !original.building.is_empty() && ask.stage == Stage::Change;
-        let house = self
-            .house_of(&doc)
-            .or_else(|| self.house_of(original).filter(|_| change))
-            .ok_or_else(|| {
-                refused(
-                    format!("{}: nothing is built.", request.name),
-                    format!("{}: Es ist nichts gebaut.", request.name),
-                )
-            })?;
+        let house = self.permit_house(&doc, change).ok_or_else(|| {
+            refused(
+                format!("{}: nothing is built.", request.name),
+                format!("{}: Es ist nichts gebaut.", request.name),
+            )
+        })?;
         // One that is kept is called after the side as it lies now.
         let called;
         let request = match ask.show {
@@ -311,7 +308,7 @@ impl Session {
                     ask.closed || (!original.building.is_empty() && ask.stage == Stage::Before);
                 let (parts, unbuilt) = self.whole_house(&doc, plan, shared, closed, ask.stage)?;
                 notes.extend(unbuilt);
-                let (view, said) = self.section_view(&house, request, ask, across, closed)?;
+                let (view, said) = self.section_view(&house, plan, request, ask, across, closed)?;
                 notes.extend(said);
                 PlanInput {
                     parts,
@@ -570,6 +567,7 @@ impl Session {
     fn section_view(
         &self,
         house: &House<'_>,
+        plan: &Plan,
         request: &Request,
         ask: &PermitAsk,
         across: bool,
@@ -714,9 +712,13 @@ impl Session {
         let model = &house.doc.model;
         // As the house lies: along the axes of the project a turned beam would be as wide as it is long.
         let lie = house.lie;
-        let standing = model.elements();
-        let standing = standing.filter_map(|(_, own)| box_along(own, lie.right, lie.up));
-        let standing: Vec<(DVec3, DVec3)> = standing.map(|own| (own.min, own.max)).collect();
+        let standing: Vec<_> = model
+            .elements()
+            .filter_map(|(id, own)| {
+                let bounds = box_along(own, lie.right, lie.up)?;
+                Some((id, bounds.min, bounds.max))
+            })
+            .collect();
         let mut chains = Vec::new();
         for storey in &house.storeys {
             // The longest piece in one room, without the stairs and what else stands there.
@@ -781,7 +783,7 @@ impl Session {
             // Its value can be read where nothing stands in the room and no window is behind it.
             let beside = CLEAR * ask.scale;
             let is_clear = |at: DVec2, floor: f64| {
-                let is_there = |(low, high): &(DVec3, DVec3)| {
+                let is_there = |(_, low, high): &(ElementId, DVec3, DVec3)| {
                     let stands = low.z < floor + 500.0 && high.z > floor + 500.0;
                     let (low, high) = (low.truncate() - beside, high.truncate() + beside);
                     let at = lie.flat(at);
@@ -811,13 +813,68 @@ impl Session {
                 let size = high - low;
                 size.z < BEAM && size.truncate().min_element() < BEAM
             };
-            let over = standing.iter().filter(|(low, high)| {
+            let mut over = standing.iter().filter(|(_, low, high)| {
                 let at = lie.flat(*at);
                 let is_there = low.truncate().cmple(at).all() && at.cmple(high.truncate()).all();
                 is_there && thin(*low, *high) && low.z > floor + CUT && low.z < top - SAME
             });
-            let lowest = over.map(|(low, _)| low.z).fold(*top, f64::min);
-            let mut places = vec![*floor, lowest];
+            // The box only finds candidates. A sawn end or notch can leave air above this mark.
+            let lowest = over.try_fold(*top, |lowest, &(id, ..)| {
+                let planned = plan.part(id).ok_or(id)?;
+                let built = self.with_engine(|engine| {
+                    engine
+                        .evaluated(&planned.key)
+                        .is_some_and(|body| body.is_solid())
+                });
+                if built != Some(true) {
+                    return Err(id);
+                }
+                let element = model.element(id).ok_or(id)?;
+                let frame = &element.frame;
+                let along = frame.x().truncate().try_normalize();
+                let underside = if let Some(axis) = along.filter(|_| element.section().is_some()) {
+                    // Stand the beam on end. In the post section, Y is now height and
+                    // Z runs along the beam. A hole in the middle leaves wood beside it.
+                    let across = axis.perp();
+                    // A bore at the edge can narrow the section. Test the original width.
+                    let width = box_along(element, across, axis).ok_or(id)?;
+                    let x = across.dot(*at);
+                    if x < width.min.x - 1e-8 || x > width.max.x + 1e-8 {
+                        return Ok(lowest);
+                    }
+                    let view =
+                        Frame::new(DVec3::ZERO, across.extend(0.0), DVec3::Z).map_err(|_| id)?;
+                    let mut beam = element.clone();
+                    beam.frame = view.relative(frame).map_err(|_| id)?;
+                    let cut = super::section_at(self, id, &beam, axis.dot(*at), DVec2::X, DVec2::Y)
+                        .map_err(|_| id)?;
+                    cut.map(|c| c.bottom)
+                } else {
+                    let from = frame.point_to_local(at.extend(0.0));
+                    let up = frame.vector_to_local(DVec3::Z);
+                    planned.part.first_on_line(from, up).map_err(|_| id)?
+                };
+                Ok(underside
+                    .filter(|z| *z < top - SAME)
+                    .map_or(lowest, |z| lowest.min(z)))
+            });
+            let mut places = match lowest {
+                Ok(z) => vec![*floor, z],
+                Err(id) => {
+                    let name = model.called(id);
+                    notes.push(Message::new(
+                        format!(
+                            "{}: clear height unknown. The underside of {name} could not be measured.",
+                            storey.name.en
+                        ),
+                        format!(
+                            "{}: lichte Höhe unbekannt. Die Unterkante von {name} konnte nicht gemessen werden.",
+                            storey.name.de
+                        ),
+                    ));
+                    vec![*top]
+                }
+            };
             // The floor over it, from the lowest to the uppermost layer.
             let lies_on = |height: f64| {
                 house.floors.iter().find(|floor| {
@@ -834,10 +891,14 @@ impl Session {
                     .map(|floor| floor.height_at(Surface::Top, *at))
                     .or(finished);
             }
+            let clear = (places.len() == 2).then(|| "clear".to_owned());
             places.extend(finished);
+            if places.len() < 2 {
+                continue;
+            }
             // By what they are, not by where they end: the storey may be raised and the roof made steeper.
             let thick = over.map(|floor| format!("floor-{}", floor.number));
-            let lengths = std::iter::once("clear".to_owned()).chain(thick).collect();
+            let lengths = clear.into_iter().chain(thick).collect();
             // A tenth of a millimetre says nothing about a room.
             let places = places.into_iter().map(|at| floor + (at - floor).round());
             let places = places.collect();

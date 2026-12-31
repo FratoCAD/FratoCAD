@@ -136,19 +136,17 @@ pub fn run(arguments: &[String]) -> Res<()> {
         util::read(&assets.join(FILE_ICON_FILE))?,
     ));
 
-    let repository = metadata
-        .get("packages")
-        .and_then(|packages| packages.as_array())
-        .into_iter()
-        .flatten()
-        .find_map(|package| package.get("repository").and_then(|value| value.as_str()))
-        .unwrap_or("")
-        .to_owned();
     let app_icon = util::read(&assets.join("fratocad.ico"))?;
     let file_icon = util::read(&assets.join(FILE_ICON_FILE))?;
     for version in &versions {
         if let Some((_, text)) = files.get_mut(readme) {
             *text = README.replace("{version}", version).into_bytes();
+        }
+        // Check before compression: neither the ZIP nor the MSI cabinet exposes all strings.
+        for (name, bytes) in &files {
+            if names_private_repository(bytes) {
+                return Err(format!("{name} names the private repository"));
+            }
         }
         let stem = format!("{}-{version}", names.product);
         let folder = format!("{stem}-portable");
@@ -158,7 +156,6 @@ pub fn run(arguments: &[String]) -> Res<()> {
         let input = Input {
             names,
             version,
-            repository: &repository,
             files: &files,
             app_icon: &app_icon,
             file_icon: &file_icon,
@@ -222,6 +219,16 @@ fn neutral_paths(root: &Path, target: &Path, home: &Path) -> String {
         .join("\u{1f}")
 }
 
+/// The program can contain both narrow strings and Windows wide strings.
+pub(crate) fn names_private_repository(bytes: &[u8]) -> bool {
+    const PRIVATE: &str = concat!("oh", "tor", "ben/FratoCAD");
+    let wide: Vec<_> = PRIVATE.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    contains(bytes, PRIVATE)
+        || bytes
+            .windows(wide.len())
+            .any(|part| part.eq_ignore_ascii_case(&wide))
+}
+
 /// Whether the bytes hold this path, with either kind of slash and in upper or lower case.
 fn contains_path(bytes: &[u8], path: &Path) -> bool {
     contains(bytes, &path.to_string_lossy())
@@ -250,6 +257,18 @@ fn report(path: &Path) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_link_is_refused_in_both_kinds_of_program_text() {
+        for (link, refused) in [
+            (concat!("OH", "TOR", "BEN/FratoCAD/issues"), true),
+            ("https://github.com/FratoCAD/FratoCAD", false),
+        ] {
+            let wide: Vec<_> = link.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            assert_eq!(names_private_repository(link.as_bytes()), refused);
+            assert_eq!(names_private_repository(&wide), refused);
+        }
+    }
 
     #[test]
     fn a_program_that_names_the_home_folder_is_noticed() {

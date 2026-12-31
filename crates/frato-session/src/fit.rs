@@ -22,7 +22,7 @@ use crate::stayed::air_between;
 use crate::taking::sawn_length;
 
 /// Most joints, elements or pairs that are named one by one.
-const MOST_NAMED: usize = 10;
+pub(crate) const MOST_NAMED: usize = 10;
 /// Timbers of another length that are named one by one.
 const MOST_LENGTHS: usize = 3;
 /// Elements touch if the gap between them is no more than this, in millimetres.
@@ -838,7 +838,12 @@ pub(crate) fn say_kept_cuts(model: &Model, cuts: &[KeptCut], notes: &mut Vec<Mes
 
 /// Names the cuts by hand at rafters that do not reach them any more, those that do not work for another reason, and those
 /// whose ridge or break is gone.
-pub(crate) fn say_lost_cuts(model: &Model, cuts: &Turned, notes: &mut Vec<Message>) {
+pub(crate) fn say_lost_cuts(
+    model: &Model,
+    cuts: &Turned,
+    notes: &mut Vec<Message>,
+    receipts: &mut crate::commands::Receipts,
+) {
     let Turned { off, gone, .. } = cuts;
     let named = |cuts: &[(JointId, ElementId)]| {
         listed(cuts, |(id, element), language| {
@@ -894,6 +899,7 @@ pub(crate) fn say_lost_cuts(model: &Model, cuts: &Turned, notes: &mut Vec<Messag
             format!("Cuts by hand that are gone, because the ridge or the break at which they were made is no longer there and the timber runs through: {en}"),
             format!("Schnitte von Hand, die entfallen sind, weil es den First oder den Knick nicht mehr gibt, an dem sie lagen, und das Holz dort durchläuft: {de}"),
         ));
+        receipts.named(notes, gone.iter().take(MOST_NAMED).map(|(id, _)| *id));
     }
 }
 

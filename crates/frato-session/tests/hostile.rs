@@ -640,7 +640,7 @@ fn base(id: &str, ids: &Ids, dir: &Path) -> Value {
             "all": true, "material": "*", "name": "*", "element": "*", "language": "en"}),
         "sheet.renew" => json!({"path": dir.join("r.pdf"), "paper": "a1", "orientation": "auto"}),
         "sheet.part" => json!({"elements": [ids.tie, ids.post], "path": dir.join("s.pdf"),
-            "paper": "a3", "orientation": "upright", "language": "en", "only_worked": true, "only_stale": true}),
+            "paper": "a3", "orientation": "upright", "language": "en", "only_worked": true, "only_stale": false}),
         "sheet.plan" => json!({"elements": [ids.tie, ids.post], "path": dir.join("p.pdf"),
             "views": ["auto", "iso"], "section": {"at": [0, -60, 100], "toward": "front"},
             "depth": 500, "paper": "a2", "orientation": "auto", "layers": "framing", "hidden": true,
@@ -1863,6 +1863,24 @@ fn bases_are_valid(share: usize) {
                     spec.id,
                     param.name
                 );
+            }
+        }
+        if spec.id == "roof.opening" {
+            // The base carries all keys for mutation. Run each placement method separately.
+            let mut other = params.clone();
+            for key in ["side", "position", "up"] {
+                other.as_object_mut().unwrap().remove(key);
+            }
+            for keys in [&["at"][..], &["from", "to"][..]] {
+                let mut one = other.clone();
+                for key in keys {
+                    one.as_object_mut().unwrap().remove(*key);
+                }
+                run(&mut session, spec.id, one);
+                run(&mut session, "edit.undo", json!({}));
+            }
+            for key in ["from", "to", "at"] {
+                params.as_object_mut().unwrap().remove(key);
             }
         }
         match session.execute(spec.id, &params) {

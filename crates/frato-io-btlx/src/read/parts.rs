@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use frato_geom::{DVec2, DVec3, Frame, Plane, Region};
-use frato_timber::{Kind, Section};
+use frato_kernel::Solid;
+use frato_timber::{Kind, Model, Section};
 
-use super::cuts::{Reading, is_leaning_lap, read as read_cut};
+use super::cuts::{Reading, aligned_pockets, is_leaning_lap, read as read_cut};
 use super::settle::settle;
 use super::tree::{FileInfo, Tag};
 use super::{Gone, ReadPart, Unread};
@@ -75,6 +76,7 @@ pub(super) fn part(
         .filter_map(|plane| Some((plane.attr("ID").parse().ok()?, position(plane)?)))
         .collect();
     let mut cuts = Vec::new();
+    let mut pockets = Vec::new();
     let mut wrong_laps = 0;
     let left = processings(tag).enumerate();
     for (_, processing) in left.filter(|(at, _)| !used.contains(at)) {
@@ -94,12 +96,14 @@ pub(super) fn part(
                 wrong_laps += usize::from(was_level && !found.is_empty());
                 unread.partly += usize::from(partly);
                 unread.idle += usize::from(found.is_empty());
+                if processing.name == "Pocket" && matches!(found.as_slice(), [Gone::Between(_)]) {
+                    pockets.push(cuts.len());
+                }
                 let found = found.iter().map(|cut| in_element(cut, &dims));
                 cuts.extend(found.collect::<Option<Vec<Gone>>>()?);
             }
         }
     }
-    unread.idle += settle(&mut cuts, &kind);
     let frames: Vec<Frame> = tag
         .all("Transformations", "Transformation")
         .filter_map(|place| {
@@ -116,7 +120,7 @@ pub(super) fn part(
     });
     let number = tag.attr("SingleMemberNumber");
     let name = tag.attr("Designation");
-    Some(ReadPart {
+    let mut part = ReadPart {
         kind,
         size: DVec3::new(dims.length, dims.wz, dims.hy),
         loose: count.saturating_sub(frames.len()),
@@ -143,7 +147,35 @@ pub(super) fn part(
             .collect(),
         unread,
         wrong_laps,
-    })
+    };
+    if let Some(aligned) = aligned_pockets(&part.cuts, &pockets, part.size) {
+        let original = std::mem::replace(&mut part.cuts, aligned);
+        let idle = settle(&mut part.cuts, &part.kind);
+        if builds(&part).is_some() {
+            part.unread.idle += idle;
+            return Some(part);
+        }
+        part.cuts = original;
+    }
+    part.unread.idle += settle(&mut part.cuts, &part.kind);
+    Some(part)
+}
+
+/// Check the complete cut sequence, not just the two notches in isolation.
+fn builds(part: &ReadPart) -> Option<()> {
+    let mut model = Model::new();
+    let frame = part.frames.first().copied().unwrap_or(Frame::WORLD);
+    let id = model.add_element(part.element(frame).ok()?).ok()?;
+    for joint in part.joints(id, &frame) {
+        model.add_joint(joint).ok()?;
+    }
+    let timber = model.part(id).ok()?;
+    if !timber.issues.is_empty() {
+        return None;
+    }
+    let cuts: Vec<_> = timber.cuts.into_iter().map(|c| c.cut).collect();
+    Solid::build(&timber.blank, &cuts).ok()?;
+    Some(())
 }
 
 /// Our own files say how a square timber lies and whether it is round.

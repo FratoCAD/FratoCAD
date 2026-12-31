@@ -12,12 +12,12 @@ publish.workspace = true
 [dependencies]
 frato-command.workspace = true
 frato-geom.workspace = true
+frato-kernel.workspace = true
 frato-timber.workspace = true
 quick-xml.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-frato-kernel.workspace = true
 frato-lists.workspace = true
 
 [lints]

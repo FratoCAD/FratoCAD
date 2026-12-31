@@ -38,7 +38,7 @@ pub(crate) fn clear_ridge(
     model: &mut Model,
     params: &JointParams,
     notes: &mut Vec<Message>,
-) -> Result<(), CommandError> {
+) -> Result<Vec<JointId>, CommandError> {
     let gone = suggest::cuts_before_ridge(model, params);
     for id in &gone {
         model.remove_joint(*id).map_err(model_error)?;
@@ -57,7 +57,7 @@ pub(crate) fn clear_ridge(
     if !gone.is_empty() && !notes.contains(&told) {
         notes.push(told);
     }
-    Ok(())
+    Ok(gone)
 }
 
 /// Why a joint that the suggestions accept makes no sense for its kind, in plain words, or `None`.
@@ -635,8 +635,12 @@ impl Session {
                         left_out.push((a, b, why));
                         continue;
                     }
-                    clear_ridge(&mut doc.model, &params, &mut out.notes)?;
-                    made.push(doc.model.add_joint(params).map_err(model_error)?.0);
+                    let gone = clear_ridge(&mut doc.model, &params, &mut out.notes)?;
+                    let new = doc.model.add_joint(params).map_err(model_error)?;
+                    for old in gone {
+                        doc.receipts.replace(old, new);
+                    }
+                    made.push(new.0);
                 }
             }
             for id in ids.iter().filter(|id| !touching.contains(id)) {

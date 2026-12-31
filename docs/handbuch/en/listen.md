@@ -253,7 +253,7 @@ list production groups.xlsx each=group
 list production print.pdf
 ```
 
-- If the file name ends in `.xlsx`, you get an Excel file, with `.pdf` you get pages to print. Otherwise you get a CSV file. That holds for all lists, also for the cutting plan.
+- If the file name ends in `.xlsx`, you get an Excel file, with `.pdf` you get pages to print, with `.csv` a CSV file. The program takes no other endings. That holds for all lists, also for the cutting plan.
 - The pages are A4, upright or landscape, whatever the columns need. Only very wide lists become A3. The title, the project and your logo are at the top, the headings are on every page, the date and the number of the page are at the bottom.
 - The language of the program decides how a CSV file looks. In English the comma separates the columns and numbers have a point. With `language=de` the semicolon separates, and numbers have a comma. The file is UTF-8 with a mark, so that Excel reads all letters correctly. The heading: `No.,Qty,Name,Group,…,Width [mm],…`.
 - In the Excel file numbers are numbers. The heading is bold and stays when you scroll. Subtotals and totals are formulas (`SUBTOTAL`). Sums are made from the exact values, so the last digit can differ from the sum of the rounded rows. Text always stays text, even if it begins like a formula.

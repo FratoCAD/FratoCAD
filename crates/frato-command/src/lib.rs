@@ -97,6 +97,11 @@ pub trait CommandHost {
 
     fn document(&self) -> DocumentState;
 
+    /// Folder of the last drawing saved or opened, also while starting a new one.
+    fn drawing_folder(&self) -> Option<std::path::PathBuf> {
+        self.document().path?.parent().map(std::path::PathBuf::from)
+    }
+
     fn elements(&self) -> Vec<ElementView>;
 
     /// Pass the `rounds` object of `edit.select`. A final empty `where` only asks for counts.

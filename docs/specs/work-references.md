@@ -156,3 +156,34 @@ such as a splice of battens. Where nothing can be chosen, no row is shown.
 A reference alone never changes the body: if work reaches beyond its piece
 and would be cut differently with the new one, now or when it waits, that
 is refused too.
+
+## Before the change goes into the drawing
+
+After refitting and releasing stops, every joint, even one switched off,
+must still be a record the reader can take without repair. Its measures,
+partners, further pieces and stop must agree, and all the timbers it
+names must still exist. A screw row on both sides of a saw cut may name
+both timbers but cannot still count from an end of just one. Refuse a
+bad record by joint and timber before committing the change. Do not
+mend it here. Opening an old drawing can still release a bad stop and
+tell the carpenter. This is a check of records, not of where the work
+cuts the wood.
+
+A successful change warns once about any unexplained disappearance of
+work made by hand. Compare the old joint numbers, except those made by
+the old construction or its screw rules, with all final numbers. A
+waiting or disabled joint is still there. A different new joint does
+not balance a loss. Count only the numbers explicitly released, replaced
+by work still present or actually named in a surviving loss notice. A
+shortened list does not explain the numbers it leaves out. Give the
+remaining numbers with their old timbers and point to Undo. This check
+belongs to the change alone, not to undo, redo or opening a drawing.
+It does not detect work that moved under the same number.
+
+When assemblies are made alike, pair the old timbers of each target
+with the copies in their place. Count a joint as carried only once and
+only for the same work on the corresponding timbers. An outward joint
+without such a counterpart still counts as lost. Taking a drawn detail
+already names the timbers taken without their work; do not warn twice
+for those. Above ten losses, give ten and the number remaining, with
+the whole list in the details.

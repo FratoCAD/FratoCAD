@@ -10,7 +10,21 @@ use crate::export::{Context, Out, Place, placement3d, point2, polyline2, refs};
 use crate::model::{ExportHardware, Extrusion, HardwareKind, Outline};
 use crate::text::{global_id, real, string, vec3};
 
-pub(crate) fn check(item: &ExportHardware) -> Result<()> {
+pub(crate) fn check(hardware: &[ExportHardware]) -> Result<()> {
+    let mut slots = std::collections::HashSet::new();
+    for item in hardware {
+        if !slots.insert((item.joint, item.slot)) {
+            return Err(IfcError::BadHardware {
+                joint: item.joint,
+                what: "the place",
+            });
+        }
+        check_item(item)?;
+    }
+    Ok(())
+}
+
+fn check_item(item: &ExportHardware) -> Result<()> {
     let bad = |what| {
         let joint = item.joint;
         Err(IfcError::BadHardware { joint, what })
@@ -202,11 +216,10 @@ pub(crate) fn write<'a, W: Write>(
             around.placement
         ))?;
         let of_joint = joints.entry(item.joint).or_default();
-        let index = u64::try_from(of_joint.len()).unwrap_or(u64::MAX);
         let (entity, sizes, _) = class(item.kind);
         let step = out.add(&format!(
             "{entity}('{}',$,{},$,$,#{place},#{shape},$,{sizes})",
-            global_id(ctx.doc, &format!("hardware:{}", item.joint), index),
+            global_id(ctx.doc, &format!("hardware:{}", item.joint), item.slot),
             string(&item.name),
         ))?;
         kind.members.push(step);

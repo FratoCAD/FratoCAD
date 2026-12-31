@@ -346,6 +346,37 @@ fn a_window_takes_its_hole_and_its_timbers() {
     }
 }
 
+#[test]
+fn the_order_includes_unchanged_wool_and_names_a_missing_membrane_price() {
+    // (4 - 8 * .06) * (2.7 - 3 * .06) * 10 = 88.704 for wool.
+    // Film: 4 * 2.7 * 2 = 21.60 net, two 4 m strips * 1.5 * 2 = 24 to buy.
+    // No membrane volume is measured: a cubic price must not turn into zero.
+    for (unit, rate, totals) in [("m2", 2, ",110.30,112.70"), ("m3", 5000, ",88.70,88.70,1")] {
+        let mut s = real();
+        run(
+            &mut s,
+            "material.set",
+            json!({"name":"Klemmfilz","price":10,"unit":"m2"}),
+        );
+        run(
+            &mut s,
+            "material.set",
+            json!({"name":"PE-Folie","kind":"membrane","density":900,"price":rate,"unit":unit}),
+        );
+        run(
+            &mut s,
+            "wall.create",
+            json!({"start":[0,0,0],"end":[4000,0,0],"height":2700,
+            "layers":"folie 0,2 PE-Folie; ständer 200 C24 + Klemmfilz; platte 15 OSB/3"}),
+        );
+        let (rows, csv) = list(&mut s, json!({"roll":1500,"overlap":100,"waste":0}));
+        assert_eq!(rows[0]["order_price"], json!(88.7));
+        assert_eq!(rows[1]["order_price"].is_null(), unit == "m3");
+        assert_eq!(csv.contains("Without price"), unit == "m3");
+        assert!(csv.trim_end().ends_with(totals), "{csv}");
+    }
+}
+
 /// By what it is ordered goes by the name; nothing is guessed.
 #[test]
 fn loose_insulation_is_ordered_by_weight_and_mats_by_area() {

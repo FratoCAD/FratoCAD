@@ -900,6 +900,8 @@ impl Session {
             column("remark", "Remark", "Bemerkung", "", left, false),
         ];
         let has_prices = self.materials.has_prices();
+        // An order column is for the whole order, including unchanged amounts.
+        let has_order = more > 1.0 || sums.values().any(|sum| sum.roll.is_some());
         let mut rows: Vec<Vec<Cell>> = Vec::new();
         let mut values = Vec::new();
         for (key, sum) in sums {
@@ -931,10 +933,13 @@ impl Session {
             };
             let has_waste = more > 1.0;
             let is_by = |all: &[OrderBy]| has_waste && all.contains(&by);
-            let price = self.materials.price(&key.material);
+            // Membranes have an area but no measured volume. Zero would mean free.
+            let price = self
+                .materials
+                .price(&key.material)
+                .filter(|price| !is_membrane || price.unit != Unit::CubicMetre);
             let net_price = price.and_then(|price| price_of(price, &net));
             let order_price = price.and_then(|price| price_of(price, &ordered));
-            let has_order = has_waste || sum.roll.is_some();
             let place = key.place.and_then(|at| places.get(at));
             let cut = sum.size;
             let angle = cut.map(|(_, angle)| angle).filter(|angle| *angle > 0.0);

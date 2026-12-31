@@ -92,6 +92,7 @@ impl Session {
             // One that is there already only was too far from the drawn end.
             let known = from.joints().find(same).map(|own| (own.id, own.enabled));
             let mut notes = Vec::new();
+            let mut gone = Vec::new();
             let cut = |model: &mut Model| match known {
                 Some((id, true)) => Ok(id),
                 Some((id, false)) => Err(same_there(id)),
@@ -99,7 +100,7 @@ impl Session {
                     let params = suggest::trim_as(model, trim)
                         .map_err(|why| apart(&before, guest, host, &why))?;
                     notes.clear();
-                    clear_ridge(model, &params, &mut notes)?;
+                    gone = clear_ridge(model, &params, &mut notes)?;
                     let id = model.add_joint(params).map_err(model_error)?;
                     model.bind(id, None, None);
                     Ok(id)
@@ -107,10 +108,20 @@ impl Session {
             };
             let short = shorten(&from, &[(guest, end, -back)], Some(cut))?;
             doc.model = short.model;
+            if let Some(new) = short.cut {
+                for old in gone {
+                    doc.receipts.replace(old, new);
+                }
+            }
             outcome.notes.extend(notes);
             outcome.value = json!({ "joint": short.cut.map(|id| id.0) });
             outcome.notes.extend(say_drawn(&before, &doc.model, guest));
-            say_emptied(&before, &short.emptied, &mut outcome.notes);
+            say_emptied(
+                &before,
+                &short.emptied,
+                &mut outcome.notes,
+                &mut doc.receipts,
+            );
             let fits = (Fit::of(&before), Fit::of_doc(doc));
             fits.1.say_issues(&fits.0, &doc.model, &mut outcome.notes);
             let own = [guest].into();
@@ -192,7 +203,12 @@ impl Session {
             let drawn = shorter.iter().map(|id| say_drawn(&before, &doc.model, *id));
             outcome.notes.extend(drawn.flatten());
             outcome.notes.extend(notes);
-            say_emptied(&before, &short.emptied, &mut outcome.notes);
+            say_emptied(
+                &before,
+                &short.emptied,
+                &mut outcome.notes,
+                &mut doc.receipts,
+            );
             let fits = (Fit::of(&before), Fit::of_doc(doc));
             fits.1.say_issues(&fits.0, &doc.model, &mut outcome.notes);
             Ok(())
@@ -468,8 +484,16 @@ fn say_needs(before: &Model, short: &Shortened) -> Vec<Message> {
 }
 
 /// Which joints went, and which timbers are no longer in theirs.
-fn say_emptied(before: &Model, emptied: &Emptied, notes: &mut Vec<Message>) {
-    notes.extend(say_gone(&emptied.gone));
+fn say_emptied(
+    before: &Model,
+    emptied: &Emptied,
+    notes: &mut Vec<Message>,
+    receipts: &mut crate::commands::Receipts,
+) {
+    if let Some(note) = say_gone(&emptied.gone) {
+        notes.push(note);
+        receipts.named(notes, emptied.gone.iter().copied());
+    }
     for (joint, id) in &emptied.left {
         let name = before.called(*id);
         notes.push(Message::new(

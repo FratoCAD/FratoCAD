@@ -616,6 +616,142 @@ fn a_leaning_lap_has_its_floor_square_to_the_start_face() {
     }
 }
 
+/// A hip over two plates at right angles. Both pockets share a floor and two walls,
+/// but the file measures one from the far end of the plate, using different axes.
+#[test]
+fn the_two_pockets_of_a_hip_make_one_seat() {
+    let first = r#"<Pocket ReferencePlaneID="1">
+        <StartX>2099.783108</StartX><StartY>-1554.004364</StartY><StartDepth>-692.885842</StartDepth>
+        <Angle>48.540941</Angle><Inclination>-19.34737</Inclination><Slope>-20.556045</Slope>
+        <Length>120</Length><Width>2282.546862</Width><MachiningLimits FaceLimitedFront="no"/>
+    </Pocket>"#;
+    let second = r#"<Pocket ReferencePlaneID="1">
+        <StartX>673.887387</StartX><StartY>60</StartY><StartDepth>63.309558</StartDepth>
+        <Angle>-48.540941</Angle><Inclination>-19.34737</Inclination><Slope>20.556045</Slope>
+        <Length>120</Length><Width>2282.546862</Width><MachiningLimits FaceLimitedBack="no"/>
+    </Pocket>"#;
+    // An unrelated 20 x 20 x 10 pocket between the two must make no difference.
+    let other = r#"<Pocket ReferencePlaneID="1">
+        <StartX>1200</StartX><StartY>20</StartY><StartDepth>10</StartDepth>
+        <Length>20</Length><Width>20</Width>
+    </Pocket>"#;
+
+    // Roof pitch 3:4, hence 3 : 4√2 along the hip. At distance u from the centre
+    // the outer edge of the plates is u further in along the horizontal diagonal.
+    // The triangular seat starts at x = (400√2 + u)/cos and is d = 63.309558 - u sin
+    // deep, so its base is d/(sin cos). Integrate d²/(2 sin cos) on both halves.
+    let sin = 3.0 / 41_f64.sqrt();
+    let cos = 4.0 * 2_f64.sqrt() / 41_f64.sqrt();
+    let depth = 63.309558;
+    let edge = depth - 60.0 * sin;
+    let gone = 20.0 * (depth * depth + depth * edge + edge * edge) / (sin * cos);
+    let length = 4210.247008;
+    for (a, b) in [(first, second), (second, first)] {
+        let import = read(&file(&format!(
+            r#"<Part Length="{length}" Width="120" Height="240" Count="1">{PLACE}
+            <Processings>{a}{other}{b}</Processings></Part>"#
+        )));
+        let part = &import.parts[0];
+        assert_eq!(part.unread, Default::default());
+        let body = solid(part);
+        let volume = body.volume().unwrap();
+        assert!(
+            (volume - (length * 120.0 * 240.0 - gone - 4000.0)).abs() < 1.0,
+            "{volume}"
+        );
+        let corners = body.corners().unwrap();
+        for across in [0.0_f64, 60.0, 120.0] {
+            let u = (across - 60.0).abs();
+            let start = (400.0 * 2_f64.sqrt() + u) / cos;
+            let d = depth - u * sin;
+            // The heel stands square to the level seat. PLACE maps width to world X.
+            let corner = |x, z| {
+                let at = DVec3::new(1000.0 + across, x, 500.0 + z);
+                assert!(corners.iter().any(|c| c.distance(at) < 1e-4), "{at}");
+            };
+            corner(start, 0.0);
+            corner(start + d * sin / cos, d);
+            if u > 0.0 {
+                corner(start + d / (sin * cos), 0.0);
+            }
+        }
+    }
+}
+
+/// Equal 45° pitches give sin = 1/√3 and cos = √(2/3) along the hip.
+/// As in the preceding integral with depth 45 and edge depth 45 - 60/√3,
+/// the seat takes 110243.44 mm³. Its second pocket starts at the far corner.
+#[test]
+fn a_hip_seat_measured_from_the_far_corner_keeps_its_solid() {
+    let xml = r#"<BTLx Version="2.1.0"><Project><Parts><Part Length="6000" Height="240" Width="120" Count="1">
+        <Transformations><Transformation><Position>
+        <ReferencePoint X="0" Y="0" Z="0"/><XVector X="1" Y="0" Z="0"/><YVector X="0" Y="1" Z="0"/></Position></Transformation></Transformations>
+        <Processings>
+        <Pocket ReferencePlaneID="1"><StartX>2640.875002</StartX><StartY>-2072.127730</StartY><StartDepth>-1185.984519</StartDepth>
+        <Angle>50.768480</Angle><Inclination>-24.094843</Inclination><Slope>-26.565051</Slope>
+        <Length>120</Length><Width>3015.283953</Width>
+        <MachiningLimits FaceLimitedFront="no"/></Pocket>
+        <Pocket ReferencePlaneID="1"><StartX>2710.157034</StartX><StartY>2107.274916</StartY><StartDepth>-1234.974314</StartDepth>
+        <Angle>129.231520</Angle><Inclination>24.094843</Inclination><Slope>-26.565051</Slope>
+        <Length>120</Length><Width>3015.283953</Width>
+        <MachiningLimits FaceLimitedFront="no"/></Pocket>
+        </Processings></Part></Parts></Project></BTLx>"#;
+    let import = read(xml);
+    let part = &import.parts[0];
+    assert_eq!(part.unread, Default::default());
+    let body = solid(part);
+    let volume = body.volume().unwrap();
+    assert!((volume - 172_689_756.56).abs() < 1.0, "{volume}");
+    let corners = body.corners().unwrap();
+    assert_eq!(corners.len(), 16);
+    // At the centre the heel meets the underside 45 tan(pitch) before the seat.
+    for (x, y) in [(900.0, 45.0), (900.0 - 45.0 / 2_f64.sqrt(), 0.0)] {
+        let at = DVec3::new(x, y, 60.0);
+        assert!(corners.iter().any(|c| c.distance(at) < 1e-4), "{at}");
+    }
+}
+
+/// The two lower pockets alone can share their floor. With the cut from above
+/// that would leave nothing, so the part must use the original planes instead.
+#[test]
+fn a_later_cut_can_rule_out_sharing_a_pocket_floor() {
+    let import = read(&bar(r#"<Pocket ReferencePlaneID="1">
+        <StartX>-10</StartX><StartY>-10</StartY><StartDepth>100</StartDepth>
+        <Length>1110</Length><Width>120</Width></Pocket>
+        <Pocket ReferencePlaneID="1">
+        <StartX>1000</StartX><StartY>-10</StartY><StartDepth>99.9991</StartDepth>
+        <Length>1010</Length><Width>120</Width></Pocket>
+        <Pocket ReferencePlaneID="3">
+        <StartX>-10</StartX><StartY>-10</StartY><StartDepth>100</StartDepth>
+        <Length>2020</Length><Width>120</Width></Pocket>"#));
+    let (volume, low, high) = made(&import.parts[0]);
+    // From x = 1100 to 2000, a skin 100 wide and 0.0009 thick remains.
+    assert!((volume - 81.0).abs() < 0.001, "{volume}");
+    assert!(low.distance(DVec3::new(1000.0, 1100.0, 599.9991)) < 1e-5);
+    assert!(high.distance(DVec3::new(1100.0, 2000.0, 600.0)) < 1e-5);
+}
+
+/// The floors agree at the start of the blank, not at the step 1500 mm along it.
+#[test]
+fn nearly_parallel_pocket_floors_keep_a_real_step() {
+    let import = read(&bar(r#"<Pocket ReferencePlaneID="1">
+        <StartX>1000</StartX><StartY>10</StartY><StartDepth>20</StartDepth>
+        <Length>500</Length><Width>40</Width>
+    </Pocket>
+    <Pocket ReferencePlaneID="1">
+        <StartY>40</StartY><StartDepth>20</StartDepth><Inclination>-0.002</Inclination>
+        <Length>2000</Length><Width>20</Width>
+        <MachiningLimits FaceLimitedStart="no" FaceLimitedEnd="no"/>
+    </Pocket>"#));
+    let corners = solid(&import.parts[0]).corners().unwrap();
+    // PLACE puts the end corner of the first pocket at (1050, 1500, 520).
+    // The second floor has risen by 1500 tan(0.002°) there, about 0.052 mm.
+    for z in [520.0, 520.0 - 1500.0 * 0.002_f64.to_radians().tan()] {
+        let at = DVec3::new(1050.0, 1500.0, z);
+        assert!(corners.iter().any(|c| c.distance(at) < 1e-4), "{at}");
+    }
+}
+
 /// Up to 0.6.0 we wrote the floor parallel to the side whatever the start face did. The first lap above was then a strip 20 x sqrt 2
 /// between two faces at 45 degrees, so 40 along the bar, 30 deep.
 #[test]

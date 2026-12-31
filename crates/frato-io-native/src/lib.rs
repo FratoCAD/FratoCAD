@@ -112,14 +112,12 @@ impl Format {
     /// The bytes of the archive. They are read back against the limits before they are returned,
     /// so that a file that could not be opened again is never written.
     pub fn to_bytes<T: Serialize>(&self, package: &Package<T>) -> Result<Vec<u8>> {
-        names::check_set(package.extras.keys().map(String::as_str), self.limits)?;
         let model = self.model_json(&package.document)?;
+        names::check_set(&model, &package.extras, self.limits).map_err(Error::not_saved)?;
         let bytes = archive::write(&model, &package.extras)?;
-        archive::read(
-            std::io::Cursor::new(&bytes),
-            bytes.len() as u64,
-            &self.limits,
-        )?;
+        let length = bytes.len() as u64;
+        archive::read(std::io::Cursor::new(&bytes), length, &self.limits)
+            .map_err(Error::not_saved)?;
         Ok(bytes)
     }
 
@@ -194,8 +192,8 @@ impl Format {
 
     /// Writes the same content as an unpacked folder.
     pub fn save_folder<T: Serialize>(&self, root: &Path, package: &Package<T>) -> Result<()> {
-        names::check_set(package.extras.keys().map(String::as_str), self.limits)?;
         let model = self.model_json(&package.document)?;
+        names::check_set(&model, &package.extras, self.limits).map_err(Error::not_saved)?;
         folder::write(root, &model, &package.extras)
     }
 

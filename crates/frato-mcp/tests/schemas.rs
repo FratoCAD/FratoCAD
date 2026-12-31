@@ -596,6 +596,9 @@ fn what_the_schema_allows_is_what_the_session_accepts() {
             ) {
                 params["path"] = json!(format!("{folder}\\sample.pdf"));
             }
+            if spec.id.starts_with("list.") && params.get("path").is_some() {
+                params["path"] = json!(format!("{folder}\\sample.csv"));
+            }
             if spec.id == "file.export_mesh" {
                 params["path"] = json!(format!("{folder}\\sample.glb"));
                 params["scale"] = json!(50.0);

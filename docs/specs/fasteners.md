@@ -201,6 +201,11 @@ with a length of its own that ends in the wood makes a blind hole.
 `head_depth` and `nut_depth` are measured on the axis from the face of the timber, so on a slanting face they are
 the depth in the middle. The diameter is, if not given, that of the washer, or of the head or nut over its corners,
 plus 2 mm and rounded up to whole 5 mm. A dowel that is driven in deeper needs no wider hole.
+An explicit diameter must also clear the corners of a bare hexagon, allowing 0.1 mm on the
+diameter for rounded corners. This check does not apply to a washer or a countersunk or flange
+screw head. A new fastener that does not fit is refused;
+an existing one stays in the drawing with an issue. A bore replaces the countersink only where
+it already cuts the full width and depth, never on the strength of an unused shank diameter.
 
 On a slanting face without a countersink the washer rests on the edge that touches first, and the length allows for
 it. That is not good practice, so an issue says how deep a countersink would have to be: half the washer times the

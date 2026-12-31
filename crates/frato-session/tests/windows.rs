@@ -1802,7 +1802,7 @@ fn equal_windows_stand_in_one_line_of_the_order() {
     let expected = [
         "Position;Anzahl;Art;Rahmenbreite [mm];Rahmenhöhe [mm];Rahmendicke [mm];Material;Flügel;Öffnet;\
          Bänder von innen;Brüstungshöhe [mm];Öffnung Breite [mm];Öffnung Höhe [mm];Bemerkung",
-        "F1, F3;2;Fenster;970;1155;78;Holz;1;Dreh-Kipp;links;900;1000;1200;",
+        "\"F1, F3\";2;Fenster;970;1155;78;Holz;1;Dreh-Kipp;links;900;1000;1200;",
         "F2;1;Fenster;970;1155;78;Holz;1;Dreh-Kipp;rechts;900;1000;1200;",
         "F4;1;Fenster;970;1155;78;Holz;1;fest;;900;1000;1200;Milchglas",
         "Hauseingang;1;Haustür;855;1990;78;Holz;1;Drehen;links;0;885;2005;",
@@ -1818,9 +1818,9 @@ const TERRACE: [&str; 4] = [
      Bänder von innen;Brüstungshöhe [mm];Öffnung Breite [mm];Öffnung Höhe [mm];Sprossen;Schwelle [mm];\
      Glas;Ug [W/(m²K)];Uw [W/(m²K)];Farbe außen;Bemerkung",
     "F2;1;Fenster;1170;1155;78;Holz;1;Dreh-Kipp;links;900;1200;1200;\
-     2 × 3 Felder je Flügel (1 senkrecht, 2 waagerecht), 25 mm, glasteilend;;;;;RAL 7016;",
-    "T1;1;Terrassentür;3000;2200;78;Holz;2;Schieben, rechter Flügel beweglich;;0;3030;2215;;20;\
-     3-fach, Sicherheitsglas;0,50;0,80;;",
+     \"2 × 3 Felder je Flügel (1 senkrecht, 2 waagerecht), 25 mm, glasteilend\";;;;;RAL 7016;",
+    "T1;1;Terrassentür;3000;2200;78;Holz;2;\"Schieben, rechter Flügel beweglich\";;0;3030;2215;;20;\
+     \"3-fach, Sicherheitsglas\";0,50;0,80;;",
     "Σ;2;;;;;;;;;;;;;;;;;;",
 ];
 

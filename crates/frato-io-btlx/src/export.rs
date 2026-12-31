@@ -200,10 +200,13 @@ fn write(
                 Some(same) => same
                     .cuts
                     .iter()
-                    .filter_map(|cut| part.cuts.get(*cut))
-                    .map(|cut| cut.joint)
-                    .collect(),
-                None => part.cuts.iter().map(|cut| cut.joint).collect(),
+                    .map(|&i| part.cuts.get(i).map(|cut| (i, cut.joint)))
+                    .collect::<Option<_>>()
+                    .ok_or(BtlxError::BadValue {
+                        id: part.element,
+                        what: "cut index",
+                    })?,
+                None => part.cuts.iter().map(|cut| cut.joint).enumerate().collect(),
             },
         };
         if let Some(rows) = positions.nails.get(&part.element) {
@@ -327,8 +330,8 @@ struct Member {
     frame: Frame,
     /// The same frame as the first of its equals sees it.
     place: Frame,
-    /// The joint that each cut of the first of its equals has here.
-    joints: Vec<JointId>,
+    /// Local cut index and joint in the order of the common reference part.
+    joints: Vec<(usize, JointId)>,
 }
 
 struct Group {
@@ -397,12 +400,11 @@ impl Group {
         if !(built.processings.is_empty() && built.nails.is_empty()) {
             let mut node = Node::new("Processings");
             let mut numbers = 1u32..;
-            for ((processing, joint), number) in built.processings.iter().zip(&mut numbers) {
-                let cut = self.first.joints.iter().position(|id| id == joint);
-                let joints = members().filter_map(|m| m.joints.get(cut?));
-                let mut joints: Vec<String> = joints.map(|id| id.code()).collect();
-                joints.dedup();
-                let joints = joints.join(",");
+            // The first written piece need not be the reference piece.
+            for ((processing, index), number) in built.processings.iter().zip(&mut numbers) {
+                let cut = self.first.joints.iter().position(|(i, _)| i == index);
+                let ids = members().filter_map(|m| m.joints.get(cut?));
+                let joints = ids.map(|(_, id)| id.code()).collect::<Vec<_>>().join(",");
                 node.push(processing.clone().into_node(number, Some(&joints)));
             }
             for (row, number) in built.nails.iter().zip(numbers) {
@@ -430,7 +432,7 @@ struct Built {
     outlines: Vec<Node>,
     user: Vec<(String, String)>,
     rest: Vec<Node>,
-    processings: Vec<(Processing, JointId)>,
+    processings: Vec<(Processing, usize)>,
     /// The rows of fasteners of a sheet.
     nails: Vec<Processing>,
 }

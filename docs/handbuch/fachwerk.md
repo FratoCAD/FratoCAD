@@ -17,7 +17,7 @@ Knopf „fachwerk“, dann die Punkte der Linie und zum Schluss Enter. Oder eine
 fachwerk 0;0 4400;0
 ```
 
-Die Linie ist die **Außenseite**. Die Wand liegt links von ihr, vom ersten zum zweiten Punkt gesehen. Mit `inside=right` liegt sie rechts, mit `inside=left` wieder links. Es entstehen 15 Hölzer in der Gruppe „Fachwerkwand 1“:
+Die Linie ist die **Außenseite**. Die Wand liegt links von ihr, vom ersten zum zweiten Punkt gesehen. Mit `inside=right` liegt sie rechts, mit `inside=left` wieder links. Bei einem neuen Winkel bleibt die Wand auf ihrer Seite entlang der Linie. Zeichnest du die Linie vom anderen Ende her (beide neuen Enden liegen jeweils näher am gegenüberliegenden alten Ende), bleibt die Wand an Ort und Stelle. Rechts wird dann links und umgekehrt. Es entstehen 15 Hölzer in der Gruppe „Fachwerkwand 1“:
 
 - eine Schwelle und ein Rähm, 140 × 160,
 - zwei Eckstiele 160 × 140 und drei Stiele 140 × 140 mit gleichem Abstand,

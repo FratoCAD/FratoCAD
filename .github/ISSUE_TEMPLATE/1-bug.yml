@@ -14,7 +14,7 @@ body:
     attributes:
       label: Version
       description: The command `about` shows it, with the graphics card. / Der Befehl `angaben` zeigt sie, samt Grafikkarte.
-      placeholder: 0.9.0, Windows 11
+      placeholder: 0.9.1, Windows 11
     validations:
       required: true
   - type: textarea

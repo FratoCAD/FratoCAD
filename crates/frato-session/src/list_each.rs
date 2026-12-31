@@ -30,7 +30,7 @@ static EACH_OF: [Choice; 3] = [
 pub(crate) const EACH: ParamSpec = p(
     "each",
     "A table for each (in one Excel or PDF file, or a CSV file each)",
-    "Eine Tabelle je (in einer Excel- oder PDF-Datei, sonst je eine CSV-Datei)",
+    "Eine Tabelle je (in einer Excel- oder PDF-Datei oder je eine CSV-Datei)",
     ParamKind::Choice(&EACH_OF),
     Fallback::Optional,
 );

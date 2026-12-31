@@ -19,8 +19,16 @@ use crate::installer::{self, Approved, Failure, Installer, Progress, Source};
 use crate::options::Options;
 use crate::releases::{Outcome, Release, Version, judge};
 
-const LIST: &str = "https://api.github.com/repos/FratoCAD/FratoCAD/releases?per_page=10";
-const PAGES: &str = "https://github.com/FratoCAD/FratoCAD/releases";
+const LIST: &str = concat!(
+    "https://api.github.com/repos/",
+    include_str!("../../public-repository.txt"),
+    "/releases?per_page=10"
+);
+const PAGES: &str = concat!(
+    "https://github.com/",
+    include_str!("../../public-repository.txt"),
+    "/releases"
+);
 /// The list of ten versions with their notes is far smaller.
 const LARGEST_LIST: u64 = 2 << 20;
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -311,6 +319,8 @@ impl Updates {
             Outcome::Newer(release) if is_asked || Some(release.version) > skipped => {
                 self.tell(window);
             }
+            // A failed look knows nothing new about a running download.
+            Outcome::Unreachable | Outcome::Strange if self.doing.is_some() => {}
             Outcome::Newer(_) => {}
             _ if is_asked => self.put(window, nothing_new(outcome), Vec::new()),
             _ => {}
@@ -855,6 +865,15 @@ mod tests {
                 size: 9,
                 progress: progress.clone(),
             });
+            if !is_loaded {
+                updates.tell(&mut window);
+                let (send, receive) = channel();
+                send.send(Outcome::Unreachable).unwrap();
+                updates.under_way = Some(receive);
+                updates.is_asked = true;
+                updates.follow(&mut window, true, None);
+                assert_eq!(updates.card, updates.said());
+            }
             if is_loaded {
                 give.send(Ok(Installer::default())).unwrap();
                 updates.follow(&mut window, true, None);

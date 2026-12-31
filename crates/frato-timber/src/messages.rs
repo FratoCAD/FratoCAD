@@ -165,6 +165,12 @@ impl From<&IssueKind> for Message {
             IssueKind::FastenerNotFlat { needed } => {
                 format!("Kopf oder Mutter liegen nicht flach auf dem Holz; eine {needed:.0} mm tiefe Senkung schafft einen Sitz.")
             }
+            IssueKind::SinkTooNarrow { needed } => {
+                format!(
+                    "Die Senkung ist für die Ecken von Kopf oder Mutter zu eng. Nimm mindestens {:.0} mm Durchmesser.",
+                    at_least(*needed)
+                )
+            }
             IssueKind::SlotSaws(id) => {
                 format!("Das Langloch reicht in {id} von Seite zu Seite und sägt das Holz durch. Mach es kürzer.")
             }

@@ -1145,6 +1145,37 @@ fn what_is_set_for_the_heating_goes_with_the_room() {
     let right = json!({"start": [9700, 300, 0], "end": [9700, 7700, 0], "height": 3000,
         "layers": "platte 300 Kalkstein", "storey": "EG"});
 
+    // A second name inside the same room must not take over when clearing the first.
+    for waiting in [false, true] {
+        for heated in [false, true] {
+            let mut s = session();
+            house(&mut s, "platte 300 Kalkstein", 300.0, 0.0);
+            reopened(&mut s, &|d| {
+                let a = json!({"at":[3000,4000,0],"name":"Kitchen","heated":heated});
+                let b = json!({"at":[8000,4000,0],"name":"Hall","heated":!heated});
+                d["rooms"] = if waiting { json!([b, a]) } else { json!([a]) };
+            });
+            let clear = json!({"room":1,"name":""});
+            run(&mut s, "room.name", clear.clone());
+            assert_eq!(list(&mut s)["rooms"][0]["name"], "");
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(list(&mut s)["rooms"][0]["name"], "Kitchen");
+            run(&mut s, "room.name", clear);
+            reopened(&mut s, &|_| {});
+            assert_eq!(heating(&mut s), [(heated, "set".to_owned())]);
+        }
+    }
+    // A second Bath still owns its setting while its outside wall is gone.
+    let (mut s, _) = drawn("Bath", "Bath");
+    run(&mut s, "wall.delete", json!({"wall":2}));
+    run(&mut s, "room.name", json!({"room":1, "name":"Bath"}));
+    assert_eq!(
+        run(&mut s, "room.name", json!({})).value["without_room"],
+        json!(["Bath"])
+    );
+    run(&mut s, "wall.create", right.clone());
+    assert_eq!(heating(&mut s), [preset.clone(), cold.clone()]);
+
     // Without a name it goes, a room on the same spot is like any other, and undo brings it back.
     let (mut s, lowest) = drawn("", "");
     let outcome = run(&mut s, "wall.delete", json!({"wall": 2}));
@@ -2848,7 +2879,18 @@ fn the_loft_limits_the_heated_front_and_cheeks_of_a_dormer() {
         let heated = 2736.5 - (z + 200. + y);
         let short = (heated - height).max(0.);
         let cheek = (heated.powi(2) - short.powi(2) / pitch.to_radians().tan()) / 2.;
-        let envelope = list(&mut s);
+        let result = run(&mut s, LIST, json!({}));
+        // The opening number belongs to a roof light, never to the dormer.
+        let note = result
+            .notes
+            .iter()
+            .find(|n| {
+                n.en.starts_with("Without a U-value: roof 1 dormer 1 window")
+            })
+            .unwrap();
+        assert!(note.en.contains("separately") && !note.en.contains("envelopedata"));
+        assert!(note.de.contains("gesondert") && !note.de.contains("hüllwerte"));
+        let envelope = result.value;
         let window = 1000. * (heated - 150.).min(glass);
         let front = 2000. * height.min(heated);
         for (part, column, area) in [

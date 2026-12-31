@@ -700,6 +700,7 @@ pub(crate) fn release(
     before: &Model,
     model: &mut Model,
     notes: &mut Vec<Message>,
+    receipts: &mut crate::commands::Receipts,
 ) -> Result<(), CommandError> {
     if !before
         .joints()
@@ -721,6 +722,7 @@ pub(crate) fn release(
                 continue;
             }
             model.remove_joint(row.joint).map_err(model_error)?;
+            receipts.retire(row.joint);
         }
         if row
             .shafts

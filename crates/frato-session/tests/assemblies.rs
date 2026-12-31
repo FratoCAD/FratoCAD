@@ -234,6 +234,78 @@ fn copies_mirror_images_and_deletions_follow_the_assembly_and_undo_with_it() {
     assert_eq!(members(&s)[0].0, 2);
 }
 
+/// Nineteen copies get the new recess as well as their eight tenons.
+/// Only the bolts to timbers outside have no successors.
+#[test]
+fn making_twenty_frames_alike_names_only_the_missing_bolts() {
+    for bolts in [0, 1, 12] {
+        let (mut s, _) = Fake::session();
+        let rail = beam(&mut s, [0.0; 3], [1000.0, 0.0, 0.0], 80.0, 200.0);
+        let mut frame = vec![rail];
+        for x in [0., 120., 240., 360., 600., 720., 840., 960.] {
+            frame.push(beam(&mut s, [x, 0., 200.], [x, 0., 900.], 80., 80.));
+        }
+        run(
+            &mut s,
+            "assembly.create",
+            json!({"elements": frame, "name": "Rahmen"}),
+        );
+        for post in &frame[1..] {
+            run(&mut s, "joint.tenon", json!({"guest":post, "host":rail}));
+        }
+        let copy = json!({"elements": frame, "by":[0,3000,0], "count":19});
+        run(&mut s, "modify.copy", copy);
+        let mut lost = Vec::new();
+        for n in 1..=bolts {
+            let y = f64::from(n * 3000);
+            beam(&mut s, [300., y + 80., 50.], [500., y + 80., 50.], 40., 60.);
+            let bolt = json!({"start":[400,y,80], "end":[400,y+120.,80], "diameter":12});
+            lost.push(made(&run(&mut s, "fastener.create", bolt), "joint"));
+        }
+        recess(
+            &mut s,
+            rail,
+            json!({"side":"bottom","at":500,"length":60,"depth":12}),
+        );
+        assert_eq!(s.joints().len(), 161 + lost.len());
+        for expected in [lost.as_slice(), &[]] {
+            let out = run(&mut s, "assembly.alike", json!({"from":rail}));
+            assert_eq!(s.joints().len(), 180);
+            let alarms: Vec<_> = out
+                .notes
+                .iter()
+                .filter(|n| n.en.starts_with("Work by hand"))
+                .collect();
+            assert_eq!(
+                alarms.len(),
+                usize::from(!expected.is_empty()),
+                "{alarms:?}"
+            );
+            if let Some(alarm) = alarms.first() {
+                assert_eq!(
+                    alarm.en.matches(" (").count(),
+                    expected.len().min(10),
+                    "{alarm:?}"
+                );
+                for (i, id) in expected.iter().enumerate() {
+                    let mark = format!("#{id} (");
+                    assert_eq!(alarm.en.contains(&mark), i < 10, "{alarm:?}");
+                    if expected.len() > 10 {
+                        assert_eq!(
+                            out.details.iter().filter(|n| n.en.contains(&mark)).count(),
+                            1
+                        );
+                    }
+                }
+                if expected.len() > 10 {
+                    assert!(alarm.en.ends_with("and 2 more."));
+                    assert!(alarm.de.ends_with("und 2 weitere."));
+                }
+            }
+        }
+    }
+}
+
 /// A frame is there three times, once turned, each with its own group. The first one gets another post and a bolt.
 #[test]
 fn assemblies_become_like_the_one_that_was_changed() {

@@ -24,7 +24,7 @@ The installers are signed with [minisign](https://jedisct1.github.io/minisign/);
 of them. The program checks this by itself before it installs a new version. By hand:
 
 ```
-minisign -Vm FratoCAD-0.9.0-en.msi -P RWRdRc1f8Z7r39CULZIY1DnEZTtjoBFG+prjgY4WwNeFo71NWh/koIiF
+minisign -Vm FratoCAD-0.9.1-en.msi -P RWRdRc1f8Z7r39CULZIY1DnEZTtjoBFG+prjgY4WwNeFo71NWh/koIiF
 ```
 
 This is not a Windows certificate, so Windows may still warn of an unknown publisher.

@@ -30,7 +30,7 @@ Beim Binder entstehen drei Blätter: Sparren (Nr. 1), Hängepfosten (Nr. 2), Zer
 | `orientation` | Lage des Papiers: `quer`, `hoch` oder `auto` | `auto`: hoch, wenn das Teil dadurch größer wird und ganz aufs Blatt passt, sonst quer |
 | `language` | `de` oder `en`, Sprache der Blätter | Sprache des Programms |
 | `only_worked` | `ja`: nur Teile mit Verbindungen, Löchern oder schrägen Schnitten | `nein` |
-| `only_stale` | `ja`: nur Teile, deren Blatt veraltet ist oder fehlt | `nein` |
+| `only_stale` | `ja`: nur veraltete Blätter neu drucken | `nein` |
 
 **Nur Teile, an denen etwas zu tun ist.** In einem ganzen Haus sind die meisten Teile nur rechtwinklig abgelängt: Ständer, Riegel, ganze Platten. Dafür genügt die [Stückliste](listen.md). Nach dem Knopf „einzelteil“ auf „Nur Teile mit Verbindungen, Löchern oder schrägen Schnitten“ klicken und `j` tippen, dann bekommen sie kein Blatt. In einer Zeile getippt:
 
@@ -210,7 +210,7 @@ pläneerneuern neu.pdf
 
 **Ladeblätter:** Fällt eine Ladung weg, rücken die nächsten um eine Nummer auf. Deshalb den Verladeplan prüfen und geänderte Blätter mit `ladeblätter` selbst neu drucken, auch wenn sich nur das Gewicht geändert hat.
 
-Für die Einzelteilblätter gibt es dasselbe als Wert: Mit `only_stale=ja` zeichnet `einzelteil` nur, was veraltet ist oder noch kein Blatt hat.
+Für die Einzelteilblätter gibt es dasselbe als Wert: Mit `only_stale=ja` druckt `einzelteil` nur die Nummern neu, die `blattprüfung` als veraltet nennt. Auch wenn nichts gedruckt wird, nennt die Antwort die Zahl der Fertigungsteile ohne Blatt und die ersten zehn Nummern sowie die Zahl der Blätter mit unbekanntem Stand. Nach einem Druck stehen alle fehlenden Nummern in den Einzelheiten. Für den ersten Druck und für Blätter mit unbekanntem Stand den Schalter auslassen.
 
 **Fehlt ein Blatt?** Auch das sagt `blattprüfung`: Hat ein Element aus der [Elementliste](kran.md) noch kein eigenes Blatt, nennt die Meldung es mit Nummer und Namen. Ein Plan des ganzen Geschosses zählt nicht als Blatt des Elements.
 
@@ -602,7 +602,7 @@ Jedes Geschoss bekommt ein Blatt. Haben die Geschosse keine Namen, gilt jede Hö
 - an jeder Öffnung Breite / Höhe zwischen den Hölzern, zum Beispiel `2000 / 1200`<!-- frato: pattern -->, und bei Fenstern die Brüstungshöhe, `BRH 900`<!-- frato: pattern -->;
 - Treppen mit Lauflinie, Zahl der Steigungen, Steigung und Auftritt. Zwei schräge Striche zeigen, wo der Schnitt sie trifft, die Stufen darüber sind gestrichelt;
 - Öffnungen in der Decke, auf der das Geschoss steht: den Rand und, wenn der Blick hindurchgeht, ein Kreuz und die Größe. Kommt die Treppe darin herauf oder steht ein Schornstein darin, ist nur der Rand zu sehen;
-- die Balken der Decke darüber, gestrichelt;
+- die Balken der Decke darüber, gestrichelt. Frei gezeichnete waagerechte Balken zwischen Schnitt und Deckenunterseite nennt das Programm, statt sie zu zeichnen. Bei ausgeschalteten Deckenbalken und im Bauantrag entfällt der Hinweis;
 - jeden Raum mit Name und Fläche. Unter einem Dach zeigen dünne gestrichelte Linien, wo die lichte Höhe 2 m und 1 m beträgt;
 - Maße außen auf allen vier Seiten: innen die Öffnungen, dann Vor- und Rücksprünge, ganz außen die ganze Länge. Gemessen wird bis zur äußersten Schicht;
 - Maße innen: quer durch die Räume mit der Lage jeder Innenwand, und an jeder Innenwand entlang die Lage ihrer Türen. Endet eine Wand frei im Raum, steht ihre Länge daneben.

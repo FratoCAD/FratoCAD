@@ -120,11 +120,15 @@ impl Names {
     }
 }
 
+const PUBLIC: &str = concat!(
+    "https://github.com/",
+    include_str!("../../public-repository.txt")
+);
+
 /// What goes into the package.
 pub struct Input<'a> {
     pub names: &'a Names,
     pub version: &'a str,
-    pub repository: &'a str,
     /// Name and content of every file for the program folder. Must contain `fratocad.exe`.
     pub files: &'a [(String, Vec<u8>)],
     pub app_icon: &'a [u8],
@@ -514,8 +518,8 @@ pub fn build(input: &Input, language: &Language) -> Res<Vec<u8>> {
             pair("Manufacturer", MANUFACTURER),
             pair("UpgradeCode", names.upgrade_code),
             pair("ARPPRODUCTICON", APP_ICON),
-            pair("ARPHELPLINK", input.repository),
-            pair("ARPURLINFOABOUT", input.repository),
+            pair("ARPHELPLINK", PUBLIC),
+            pair("ARPURLINFOABOUT", PUBLIC),
             pair("ARPNOMODIFY", "1"),
             pair("INSTALLLEVEL", "1"),
             // "a": every file is written. Otherwise Windows compares the program with that of the old version,
@@ -872,6 +876,14 @@ pub fn dump(package: &mut Pack) -> Res<Dump> {
 pub fn check(bytes: Vec<u8>, version: &str, names: &Names) -> Res<()> {
     let mut package: Pack = Package::open(Cursor::new(bytes)).context("opening the package")?;
     let tables = dump(&mut package)?;
+    if tables
+        .values()
+        .flatten()
+        .flat_map(|row| row.values())
+        .any(|value| crate::package::names_private_repository(value.as_bytes()))
+    {
+        return Err("the installer names the private repository".into());
+    }
     if *names != RELEASED {
         check_apart(&tables, names)?;
     }
@@ -1189,7 +1201,6 @@ mod tests {
         Input {
             names: &RELEASED,
             version: "1.2.3",
-            repository: "https://example.invalid/x",
             files,
             app_icon: &[9; 10],
             file_icon: &[8; 10],
@@ -1209,6 +1220,10 @@ mod tests {
                 .unwrap_or_else(|problems| panic!("{problems}"));
             let mut package: Pack = Package::open(Cursor::new(bytes)).expect("opens");
             let tables = dump(&mut package).expect("reads back");
+            for link in ["ARPHELPLINK", "ARPURLINFOABOUT"] {
+                assert!(tables["Property"].iter().any(|row| row["Property"] == link
+                    && row["Value"] == "https://github.com/FratoCAD/FratoCAD"));
+            }
             let code = tables["Property"]
                 .iter()
                 .find(|row| row["Property"] == "ProductCode")
@@ -1228,6 +1243,25 @@ mod tests {
         }
         // The two languages are two products with the same upgrade code (checked above).
         assert_ne!(product_codes.first(), product_codes.get(1));
+    }
+
+    #[test]
+    fn the_check_refuses_a_private_link_outside_the_help_properties_too() {
+        let bytes = build(&input(&files()), &ENGLISH).unwrap();
+        let mut package: Pack = Package::open(Cursor::new(bytes)).unwrap();
+        let query = msi::Update::table("Property")
+            .set(
+                "Value",
+                Value::Str(concat!("https://github.com/oh", "tor", "ben/FratoCAD").into()),
+            )
+            .with(msi::Expr::col("Property").eq(msi::Expr::string("Manufacturer")));
+        package.update_rows(query).unwrap();
+        let broken = package.into_inner().unwrap().into_inner();
+        assert!(
+            check(broken, "1.2.3", &RELEASED)
+                .unwrap_err()
+                .contains("private repository")
+        );
     }
 
     #[test]

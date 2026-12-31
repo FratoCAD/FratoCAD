@@ -188,11 +188,19 @@ pub(crate) fn lay(floor: &Floor, sides: &Sides, place: &Place, cells: &Cells) ->
     laying.edges(&sides.all)?;
     laying.on_walls(&walls);
     laying.grid(place)?;
-    if !girders.flush.is_empty() {
-        // The joists stay where they are, but the pieces of a girder must not meet behind one.
-        let along = laying.timbers.iter().filter(|timber| !timber.is_across);
-        let joists: Vec<(Range, Range)> = along.map(|timber| (timber.x, timber.y())).collect();
-        girders = crate::girders::girders(floor, area, place, &laying.holes, &own_walls, &joists)?;
+    if !floor.girders.is_empty() {
+        // With the actual joists we know the bearing below and the places
+        // where pieces of a flush girder can meet.
+        girders = crate::girders::girders(
+            floor,
+            area,
+            place,
+            &laying.holes,
+            &own_walls,
+            &laying.timbers,
+        )?;
+        walls.truncate(own_walls.len());
+        walls.extend(girders.walls.iter().copied());
     }
     let carrying = own_walls.into_iter().filter(|wall| !wall.is_on_top);
     let bodies = carrying.chain(girders.bodies).collect();

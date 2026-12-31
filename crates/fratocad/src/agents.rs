@@ -198,8 +198,6 @@ struct Running {
     server: McpServer,
     bridge: Bridge,
     models: Models,
-    /// Where they may read and write.
-    folders: Vec<PathBuf>,
 }
 
 /// The access of agents to the open window. Off until the user switches it on.
@@ -237,13 +235,22 @@ impl Access {
             let before = session.allow_keeping_details(false);
             let exports = session.allow_export_storage(false);
             // Nor is the folder of the catalogue, and what lies in it only if they may read there.
-            let reach = CatalogReach {
-                folders: running.folders.clone(),
-                may_choose: false,
-            };
-            let reached = session.reach_of_catalog(Some(reach));
-            running.bridge.serve(session);
-            session.reach_of_catalog(reached);
+            for _ in 0..64 {
+                let reach = CatalogReach {
+                    folders: session
+                        .drawing_folder()
+                        .filter(|_| self.files)
+                        .into_iter()
+                        .collect(),
+                    may_choose: false,
+                };
+                let reached = session.reach_of_catalog(Some(reach));
+                let served = running.bridge.serve_some(session, 1);
+                session.reach_of_catalog(reached);
+                if served == 0 || running.bridge.pending() == 0 {
+                    break;
+                }
+            }
             session.allow_export_storage(exports);
             session.allow_keeping_details(before);
             running.models.answer(session);
@@ -258,8 +265,8 @@ impl Access {
             ..BridgeConfig::default()
         });
         let (photographer, models) = pictures(Some(wake), self.is_plain);
-        let folder = folder(session).filter(|_| self.files);
-        let config = config(session, photographer, folder.as_slice());
+        let mut config = config(session, photographer, &[]);
+        config.follow_drawing = self.files;
         match McpServer::start_http(bridge.client(), config, HttpOptions::default()) {
             Ok(server) => {
                 self.trouble = None;
@@ -267,7 +274,6 @@ impl Access {
                     server,
                     bridge,
                     models,
-                    folders: folder.into_iter().collect(),
                 });
             }
             Err(error) => self.trouble = Some(error.to_string()),
@@ -311,13 +317,18 @@ impl Access {
             let mut on = self.running.is_some();
             let may_work = say("Agents may work here", "Agenten dürfen hier arbeiten");
             let mut change = tick(ui, theme, may_work, &mut on, true).changed();
-            let has_folder = folder(session).is_some();
+            let has_folder = self.files || session.document().path.is_some();
             let files = say(
                 "Agents may read and write files in the drawing's folder",
                 "Agenten dürfen Dateien im Ordner der Zeichnung lesen und schreiben",
             );
             let answer = tick(ui, theme, files, &mut self.files, has_folder);
             change |= answer.changed();
+            if self.files
+                && let Some(path) = session.drawing_folder()
+            {
+                ui.label(path.display().to_string());
+            }
             if !has_folder {
                 answer.on_hover_text(say(
                     "Save the drawing first.",
@@ -357,11 +368,6 @@ impl Access {
             }
         });
     }
-}
-
-fn folder(session: &Session) -> Option<PathBuf> {
-    let path = session.document().path?;
-    path.parent().map(PathBuf::from)
 }
 
 fn claude_code(info: &HttpInfo) -> String {

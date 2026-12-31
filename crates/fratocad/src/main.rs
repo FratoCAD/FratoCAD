@@ -52,6 +52,11 @@ use serde_json::json;
 
 fn main() -> ExitCode {
     let started = std::time::Instant::now();
+    // Libraries come from the program and from Windows, never from the folder it was started in.
+    #[cfg(windows)]
+    if let Err(error) = winsafe::SetDllDirectory(Some("")) {
+        eprintln!("fratocad: the search for libraries could not be narrowed: {error}");
+    }
     let options = match options::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {

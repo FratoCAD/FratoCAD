@@ -38,6 +38,9 @@ const MAX_DIAMETER: f64 = 1000.0;
 const LEAST_WOOD: f64 = 1.0;
 /// A seat may be this much too shallow, and a length this much too short, without a word.
 const TOLERANCE: f64 = 0.5;
+/// Allow a tenth on the diameter for rounded hex corners: the ideal sharp hexagon
+/// with 13 mm flats spans 15.011 mm, but fits a nominal 15 mm recess.
+const CORNER_ALLOWANCE: f64 = 0.1;
 /// Places on the axis closer than this are the same.
 const EPS: f64 = 1e-6;
 /// A screw of a length found by the program holds in the last timber with this many diameters at least, if no
@@ -407,6 +410,11 @@ impl FastenerParts {
         }
     }
 
+    fn across_corners(&self, side: Side) -> f64 {
+        const TO_CORNERS: f64 = 1.154_700_538_379_251_5; // 2 / sqrt(3)
+        self.flats(side) * TO_CORNERS
+    }
+
     /// The radius of what presses on the wood on this side; 0 if nothing does.
     fn seat_radius(&self, side: Side) -> f64 {
         self.washer(side)
@@ -424,14 +432,13 @@ impl FastenerParts {
     /// Without a given diameter there are 2 mm to spare, rounded up to whole 5 mm. A pin that is
     /// driven in deeper needs no wider hole.
     fn sink_diameter(&self, side: Side) -> f64 {
-        const TO_CORNERS: f64 = 1.154_700_538_379_251_5;
         let widest = match (self.washer(side), self.kind) {
             (Some(washer), _) => washer.diameter,
             (None, FastenerKind::Dowel | FastenerKind::Peg) => {
                 return self.sink(side).diameter.unwrap_or(self.hole());
             }
             (None, FastenerKind::Bore) => ThreadSize::of(self.diameter).washer.diameter,
-            (None, _) => self.flats(side) * TO_CORNERS,
+            (None, _) => self.across_corners(side),
         };
         let usual = ((widest + 2.0) / 5.0).ceil() * 5.0;
         self.sink(side).diameter.unwrap_or(usual)
@@ -1274,6 +1281,23 @@ fn layout(bodies: &Bodies<'_>, fastener: &Fastener) -> Solve<Layout> {
             of: lines.len(),
         });
     }
+    // Report missing timbers first. A size issue refuses a new placement but keeps
+    // older joints readable. Both named screw heads are round, as are washers.
+    let round_head = parts.kind == FastenerKind::Screw
+        && matches!(
+            parts.screw_head,
+            Some(ScrewHead::Countersunk | ScrewHead::Flange)
+        );
+    for side in [Side::Head, Side::Nut] {
+        if parts.sink(side).depth <= 0.0 || round_head || parts.washer(side).is_some() {
+            continue;
+        }
+        let needed = parts.across_corners(side) - CORNER_ALLOWANCE;
+        if parts.sink_diameter(side) + EPS < needed {
+            warnings.push(IssueKind::SinkTooNarrow { needed });
+            break;
+        }
+    }
     if met.iter().any(|(_, _, s)| s.nut - s.head < LEAST_WOOD) {
         return Err(IssueKind::NoBearingWood);
     }
@@ -1611,23 +1635,32 @@ fn holes(
     } else {
         found.push(hole(enter, end, parts.hole()));
     }
-    let widen = |side: Side, from: f64, to: f64| Hole {
-        beyond: 2.0 * OVERSHOOT,
-        kind: match side {
-            Side::Head => HoleKind::HeadSink,
-            Side::Nut => HoleKind::NutSink,
-        },
-        ..hole(from, to, parts.sink_diameter(side))
+    found.retain(|h| h.radius > 0.0 && h.to - h.from > EPS);
+    let mut widen = |side: Side, from: f64, to: f64| {
+        let recess = hole(from, to, parts.sink_diameter(side));
+        // Only a real bore covering the entire recess can replace it. A thread hole
+        // is always round, even when the head has to travel along a slot.
+        let covers = |h: &Hole| {
+            (h.kind == HoleKind::Shank || (h.kind == HoleKind::Thread && parts.slot.is_none()))
+                && h.from <= from + EPS
+                && h.to >= to - EPS
+                && h.radius + EPS >= recess.radius
+        };
+        if to - from > EPS && recess.radius > 0.0 && !found.iter().any(covers) {
+            found.push(Hole {
+                beyond: 2.0 * OVERSHOOT,
+                kind: match side {
+                    Side::Head => HoleKind::HeadSink,
+                    Side::Nut => HoleKind::NutSink,
+                },
+                ..recess
+            });
+        }
     };
-    found.push(widen(Side::Head, enter, enter + parts.head.depth));
+    widen(Side::Head, enter, enter + parts.head.depth);
     if parts.kind != FastenerKind::Screw && !is_blind {
-        found.push(widen(Side::Nut, leave - parts.nut.depth, leave));
+        widen(Side::Nut, leave - parts.nut.depth, leave);
     }
-    let widest = found.first().map_or(0.0, |first| first.radius);
-    // A recess that is no wider than the hole changes nothing.
-    found.retain(|h| {
-        h.radius > 0.0 && h.to - h.from > EPS && (h.beyond <= OVERSHOOT || h.radius > widest + EPS)
-    });
     found
 }
 

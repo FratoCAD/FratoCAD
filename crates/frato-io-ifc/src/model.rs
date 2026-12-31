@@ -282,6 +282,8 @@ pub struct ExportHardware {
     /// The joint it belongs to. Its number and the place among the hardware of the joint are
     /// inputs of the stable GlobalId.
     pub joint: u64,
+    /// Zero-based place within the joint before selecting parts. Unique within that joint.
+    pub slot: u64,
     pub name: String,
     pub kind: HardwareKind,
     pub frame: Frame,

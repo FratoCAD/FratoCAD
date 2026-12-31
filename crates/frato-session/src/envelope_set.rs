@@ -99,8 +99,8 @@ const SET: CommandSpec = spec(
         ),
         p(
             "opening",
-            "Number of the opening in a wall, or with a roof the one in it",
-            "Nummer der Öffnung in einer Wand oder, mit Dach, der Öffnung darin",
+            "Wall opening number or, with a roof, roof light number (not a dormer window)",
+            "Nummer der Wandöffnung oder, mit Dach, des Dachfensters (kein Gaubenfenster)",
             ParamKind::Count,
             Fallback::Optional,
         ),

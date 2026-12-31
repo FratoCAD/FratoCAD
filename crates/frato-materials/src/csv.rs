@@ -115,10 +115,10 @@ const NUMBERS: [Field; 10] = [
     Field::Price,
 ];
 
-/// The text of a cell, without the apostrophe that kept it from being a formula.
+/// The text of a cell.
 fn cell_of<'a>(columns: &[Option<Field>], cells: &'a [String], wanted: Field) -> &'a str {
     let at = columns.iter().position(|c| *c == Some(wanted));
-    unguard(at.and_then(|at| cells.get(at)).map_or("", |c| c.trim()))
+    at.and_then(|at| cells.get(at)).map_or("", String::as_str)
 }
 
 /// The decimal sign of a file, and whether its numbers show it beyond doubt. If they show none or both, the
@@ -246,32 +246,58 @@ fn columns_of(heading: &[String]) -> Option<Vec<Option<Field>>> {
     (has(Field::Name) && has(Field::Density)).then_some(columns)
 }
 
-/// Text that a spreadsheet could take for a formula gets a leading apostrophe.
+/// What separates cells or lines in one program or another, whatever this file uses.
+const SEPARATORS: [char; 5] = [',', ';', '\t', '\r', '\n'];
+
+/// The length of what could be a formula at the start of the text, up to and with its sign. Apostrophes
+/// before it belong to it: one that would be taken away when it is read gets a second one. Inside a text
+/// `+` and `-` count only if `(`, `|` or `!` follows before the next separator: `EG, +2,80 m` is no formula.
+fn formula(text: &str, is_first: bool) -> Option<usize> {
+    let bare = text.trim_start_matches('\'').trim_start();
+    let piece = bare.split(SEPARATORS).next().unwrap_or_default();
+    let can_reckon = is_first || piece.contains(['(', '|', '!']);
+    let is_sign = bare.starts_with(['=', '@']) || can_reckon && bare.starts_with(['+', '-']);
+    is_sign.then(|| text.len() - bare.len() + 1)
+}
+
+/// Goes through the places where a cell begins in some program: the start of the text, and behind each separator.
+/// `change` gets the rest of the text there and whether it is the start, and says what is put in, how much is left out, and how much then
+/// goes on as it is; without an answer, that is all up to the next separator.
+fn at_cells(text: &str, change: impl Fn(&str, bool) -> Option<(&str, usize, usize)>) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (put, without, kept) = change(rest, out.is_empty()).unwrap_or_default();
+        out.push_str(put);
+        let from = rest.get(without..).unwrap_or_default();
+        let after = from.get(kept..).unwrap_or_default();
+        let next = after
+            .find(SEPARATORS)
+            .map_or(from.len(), |at| kept + at + 1);
+        let (cell, others) = from.split_at_checked(next).unwrap_or((from, ""));
+        out.push_str(cell);
+        rest = others;
+    }
+    out
+}
+
+/// Text that a spreadsheet could take for a formula gets an apostrophe in front of it.
 fn guard(text: &str) -> String {
-    let first = text.trim_start().chars().next();
-    // An apostrophe that would be taken away when it is read gets a second one.
-    let is_quoted = unguard(text) != text;
-    if is_quoted || matches!(first, Some('=' | '+' | '-' | '@' | '\t' | '\r')) {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    }
+    at_cells(text, |rest, is_first| {
+        Some(("'", 0, formula(rest, is_first)?))
+    })
 }
 
-fn unguard(text: &str) -> &str {
-    let is_formula = |rest: &str| {
-        let bare = rest.trim_start_matches('\'').trim_start();
-        bare.starts_with(['=', '+', '-', '@'])
-    };
-    match text.strip_prefix('\'') {
-        Some(rest) if is_formula(rest) => rest,
-        _ => text,
-    }
+fn unguard(text: &str) -> String {
+    at_cells(text, |rest, is_first| {
+        Some(("", 1, formula(rest.strip_prefix('\'')?, is_first)?))
+    })
 }
 
-fn quote(text: &str, separator: char) -> String {
-    let must = text.contains(separator) || text.contains(['"', '\r', '\n']);
-    if must {
+/// The decimal comma of a number is no reason for quotes.
+fn quote(text: &str, field: Field, separator: char) -> String {
+    let is_text = !NUMBERS.contains(&field);
+    if text.contains([separator, '"']) || is_text && text.contains(SEPARATORS) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_owned()
@@ -284,7 +310,9 @@ pub fn to_csv(rows: &[Material], german: bool) -> String {
     let headings = if german { &HEADINGS_DE } else { &HEADINGS_EN };
     let mut out = String::from('\u{feff}');
     let line = |cells: Vec<String>| {
-        let cells: Vec<String> = cells.iter().map(|c| quote(c, separator)).collect();
+        let cells: Vec<String> = (cells.iter().zip(FIELDS))
+            .map(|(cell, field)| quote(cell, field, separator))
+            .collect();
         let mut text = cells.join(&separator.to_string());
         text.push_str("\r\n");
         text
@@ -453,6 +481,10 @@ pub fn from_csv(text: &str) -> Result<CsvRows, CsvError> {
         return Err(fail(1, "The file is empty.", "Die Datei ist leer."));
     }
     let (_, heading) = records.remove(0);
+    // Without the apostrophes that kept them from being formulas.
+    for cell in records.iter_mut().flat_map(|(_, cells)| cells) {
+        *cell = unguard(cell.trim());
+    }
     let columns = columns_of(&heading).ok_or_else(|| {
         fail(
             1,

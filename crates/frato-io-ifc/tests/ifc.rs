@@ -784,6 +784,7 @@ fn elements_stand_in_their_storeys() {
     let mut out = Vec::new();
     let bolt = ExportHardware {
         joint: 7,
+        slot: 0,
         name: "Bolt".into(),
         kind: HardwareKind::Bolt {
             diameter: 12.0,
@@ -1817,6 +1818,7 @@ fn invalid_export_input_is_refused_before_anything_is_written() {
     assert!(out.is_empty());
     let bolt = |length, body: Extrusion| ExportHardware {
         joint: 3,
+        slot: 0,
         name: "Bolt".into(),
         kind: HardwareKind::Bolt {
             diameter: 12.0,
@@ -1856,6 +1858,10 @@ fn invalid_export_input_is_refused_before_anything_is_written() {
     }
     // A timber that is not in the file does no harm.
     let bolt = bolt(90.0, pin(circle, &[], 90.0));
+    let repeated = [bolt.clone(), bolt.clone()];
+    let mut out = Vec::new();
+    assert!(export_ifc(&settings("d"), &[], &[good()], &repeated, &mut out).is_err());
+    assert!(out.is_empty());
     assert!(export_ifc(&settings("d"), &[], &[good()], &[bolt], &mut Vec::new()).is_ok());
     // A valid triangle mesh passes the same check.
     let mut ok = good();

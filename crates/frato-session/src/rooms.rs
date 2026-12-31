@@ -3,7 +3,7 @@
 //! clear height and how much of it lies under a slope follow from the walls, floors, roofs and stairs as they are.
 //! The names that people give them are in `room_names.rs`. Specification: `docs/specs/rooms.md`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use frato_command::{Language, Message, number};
 use frato_floor::OpeningKind;
@@ -394,8 +394,7 @@ pub(crate) fn boundary_key(walls: &BTreeSet<WallKey>) -> String {
 }
 
 impl Gap {
-    pub fn say(&self, storey: &Message) -> Message {
-        let [a, b] = self.walls;
+    fn width_text(&self) -> String {
         let decimals = [CLOSED, WIDEST_GAP]
             .into_iter()
             .find_map(|limit| {
@@ -407,7 +406,12 @@ impl Gap {
                     .filter(|_| (self.width - limit).abs() <= 0.5 + GAP_ROUNDING)
             })
             .unwrap_or(0) as usize;
-        let width = format!("{:.decimals$}", self.width);
+        format!("{:.decimals$}", self.width)
+    }
+
+    pub fn say(&self, storey: &Message) -> Message {
+        let [a, b] = self.walls;
+        let width = self.width_text();
         let german_width = width.replace('.', ",");
         let en = match (a, b) {
             (WallKey::Wall(a), WallKey::Wall(b)) => format!("the walls {a} and {b}"),
@@ -1409,6 +1413,123 @@ impl Doc {
                 measured
             })
             .collect()
+    }
+}
+
+/// The nearest face at each wall end, independent of which rooms still close.
+#[derive(Default)]
+pub(crate) struct WallEnds(BTreeMap<(u32, bool), Gap>);
+
+impl WallEnds {
+    pub(crate) fn of(doc: &Doc) -> Self {
+        let doc = doc.after_change();
+        let built = wall_prints(&doc);
+        let mut ends = Self::default();
+        for mut walls in prints_by_storey(&doc, &storeys_of(&doc), &built) {
+            walls.sort_by(|a, b| a.low.x.total_cmp(&b.low.x));
+            for (i, &one) in walls.iter().enumerate() {
+                for &two in walls
+                    .iter()
+                    .skip(i + 1)
+                    .take_while(|w| w.low.x <= one.high.x + WIDEST_GAP)
+                {
+                    if one.rise(two) >= 0.0 {
+                        continue;
+                    }
+                    if let Some((width, [a, b])) = one.nearest(two)
+                        && width < WIDEST_GAP
+                    {
+                        ends.record(one, two, width, [a, b]);
+                        ends.record(two, one, width, [b, a]);
+                    }
+                }
+            }
+        }
+        ends
+    }
+
+    fn record(&mut self, wall: &Footprint, other: &Footprint, width: f64, ends: [DVec2; 2]) {
+        let WallKey::Wall(id) = wall.key else { return };
+        let [at, to] = ends;
+        // An end against a face, not two ends forming a corner. The
+        // neighbour command already accounts for corners that come apart.
+        let (across, span) = other.way();
+        let y = (to - other.start).dot(across);
+        if y.min(span - y) <= CLOSED {
+            return;
+        }
+        let (along, length) = wall.way();
+        let x = (at - wall.start).dot(along);
+        let start = x < length / 2.0;
+        // A drawn end can lie inside the wall it meets. A gap across the broad
+        // face, on the other hand, cannot be closed by lengthening this wall.
+        let reach = if width <= GAP_ROUNDING {
+            other.thickness + CLOSED
+        } else {
+            CLOSED
+        };
+        let outward = if start { -along } else { along };
+        if x.min(length - x) > reach
+            || width > GAP_ROUNDING && (to - at).dot(outward) <= GAP_ROUNDING
+        {
+            return;
+        }
+        if self.0.get(&(id, start)).is_none_or(|old| width < old.width) {
+            self.0.insert(
+                (id, start),
+                Gap {
+                    walls: [wall.key, other.key],
+                    width,
+                    ends,
+                    is_across: false,
+                    vertical: false,
+                },
+            );
+        }
+    }
+
+    fn affected(gap: &Gap, moved: &BTreeSet<WallKey>) -> bool {
+        let [a, b] = gap.walls;
+        gap.width < NO_PASSAGE && moved.contains(&a) != moved.contains(&b)
+    }
+
+    pub(crate) fn has_contact(&self, moved: &BTreeSet<WallKey>) -> bool {
+        self.0.values().any(|g| Self::affected(g, moved))
+    }
+
+    pub(crate) fn opened(&self, after: &Self, moved: &BTreeSet<WallKey>) -> Vec<Message> {
+        let mut notes = Vec::new();
+        for (&(id, start), was) in &self.0 {
+            if !Self::affected(was, moved) {
+                continue;
+            }
+            let (side, seite, punkt) = if start {
+                ("start", "Anfang", "Anfangspunkt")
+            } else {
+                ("end", "Ende", "Endpunkt")
+            };
+            let Some(gap) = after.0.get(&(id, start)) else {
+                let [_, old] = was.walls;
+                let to = old.label();
+                notes.push(Message::new(
+                    format!("Wall {id}: check the {side} formerly at {} with `walldata {id}`. The gap could not be measured.", to.en),
+                    format!("Wand {id}: Den {punkt} an {} mit „wanddaten {id}“ prüfen. Die Lücke ließ sich nicht messen.", to.de),
+                ));
+                continue;
+            };
+            if gap.width <= CLOSED + GAP_ROUNDING || gap.width - was.width < 1.0 - GAP_ROUNDING {
+                continue;
+            }
+            let [_, other] = gap.walls;
+            let width = gap.width_text();
+            let de = width.replace('.', ",");
+            let to = other.label();
+            notes.push(Message::new(
+                format!("Wall {id}: {width} mm gap at the {side} to {}. Use `walldata {id}` to set the {side} point on the other wall. Check the foot and top against the floor and ceiling.", to.en),
+                format!("Wand {id}: Am {seite} bleiben {de} mm Lücke zu {}. Mit „wanddaten {id}“ den {punkt} auf die andere Wand setzen. Fuß und Kopf an Boden und Decke prüfen.", to.de),
+            ));
+        }
+        notes
     }
 }
 

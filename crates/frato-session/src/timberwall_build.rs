@@ -324,7 +324,11 @@ impl Shop<'_> {
         } else {
             own.sill_height
         };
-        let Some(longest) = self.plan.longest.filter(|longest| to - from > *longest) else {
+        let Some(longest) = self
+            .plan
+            .longest
+            .filter(|longest| to - from > *longest + EPS)
+        else {
             return Some(Vec::new());
         };
         let struts = self.own.bays.iter().flat_map(|bay| {
@@ -350,7 +354,7 @@ impl Shop<'_> {
         let posts: Vec<&Post> = self.own.posts.iter().filter(is_free).collect();
         let mut cuts = Vec::new();
         let mut start = from;
-        while to - start > longest {
+        while to - start > longest + EPS {
             // Behind the splice before it, if there is one.
             let from = if cuts.is_empty() {
                 start
@@ -358,7 +362,7 @@ impl Shop<'_> {
                 start + 2.0 * half + BELOW
             };
             let reach = |post: &&&Post| {
-                post.middle() - half > from && post.middle() + half - start <= longest
+                post.middle() - half > from && post.middle() + half - start <= longest + EPS
             };
             let next = |is: PostIs| {
                 let fit = posts.iter().filter(reach).filter(|post| post.is == is);
@@ -389,7 +393,7 @@ impl Shop<'_> {
         };
         let splice = self.plan.splice(high);
         if let Some(longest) = self.plan.longest
-            && to - from > longest
+            && to - from > longest + EPS
             && longest < 3.0 * splice
         {
             let ([en, de], [lap, stoss], [least, ab]) =

@@ -2,6 +2,25 @@
 
 Vor dem Zuschnitt Maße und Stückzahlen prüfen. Weiter unten steht, wo auch ohne Warnung Fehler möglich sind.
 
+## Neu seit 0.9.0
+
+FratoCAD 0.9.1 ist eine Alpha-Version für Windows 10 und 11 (64 Bit). Das Dateiformat bleibt bei Version 9. Zeichnungen aus 0.9.0 und 0.9.1 lassen sich in beiden Versionen öffnen.
+
+- Dachöffnungen bleiben auf der gewählten Dachfläche und im richtigen Geschoss. Beim Seitenwechsel bleibt die Gaubenhöhe erhalten. Gaubenfenster und Dachflächenfenster werden getrennt erfasst.
+- Die Linien des Holzrahmens bleiben erhalten. Bei Öffnungen zählt die nächstgelegene Fläche.
+- Geht bei einer Änderung Handarbeit verloren, nennt der Hinweis die betroffenen Bearbeitungen. Verbindungen, die sich nicht wieder einlesen lassen, werden abgewiesen.
+- Senkungen bieten auch an den Ecken des Schraubenkopfs Platz und bleiben in BTLx erhalten. Beim Einlesen bilden zwei Taschen wieder die gemeinsame Kerve am Gratsparren.
+- Beim Nachdruck werden nur veraltete Einzelteilpläne neu ausgegeben. Ein Hinweis nennt lose Balken über der Schnittebene, die im Plan fehlen.
+- An Deckenkanten zählt das tatsächliche Auflager von Wand und Unterzug.
+- Raumliste und Verladeplan weisen unzulässige Filter zurück, statt alles auszugeben. Für Dachöffnungen gilt nur eine Art der Positionsangabe auf einmal.
+- Materialgewichte bleiben je Zeichnung erhalten, auch bei mehreren Fenstern. Die Hilfe im Installer führt zur öffentlichen Projektseite.
+- Die Bestellsumme berücksichtigt Einkaufsmaße und weist auf fehlende Preise hin.
+- Für den Wärmeverlust zählen die aktiven Schichten und die tatsächlich vorhandenen Wandhölzer.
+- Die lichte Höhe berücksichtigt gekürzte Balken. Hinweise und Höhenkoten bleiben in der zugehörigen Ansicht.
+- Unterschiedliche Bohrungen ergeben getrennte Positionen. Beim Export bleiben Beschläge und Bearbeitungen unterscheidbar.
+- Nach dem Verschieben einer Trennwand nennt ein Hinweis die Lücke am Wandende.
+- Sicherheit: Programmbibliotheken werden nur noch aus Windows und dem Programmordner geladen. Zeichnungsdateien mit unplausiblen Größenangaben werden vor dem Einlesen abgelehnt, und Text in CSV-Tabellen gilt in Tabellenprogrammen nicht als Formel. Das Update wird für alle Installationen empfohlen.
+
 ## Neu seit 0.8.0
 
 FratoCAD 0.9.0 ist eine Alpha-Version für Windows 10 und 11 (64 Bit). Die Version steht im Fenstertitel. Fehlt sie dort, läuft eine ältere Version.
@@ -334,7 +353,6 @@ Mit den Beispielen dieses Handbuchs entsteht an einem Nachmittag, was eine Zimme
 - Unterzug, dessen Balkenstöße knapp neben den tragenden Wänden liegen: Einzelne Balkenstücke können zwei freitragende Stöße bekommen. Stöße und Auflager prüfen.
 - Bestellung: Dämmung mit Preis je Kubikmeter fehlt in der Bestellsumme, ohne dass es dabeisteht; in der Nettosumme ist sie enthalten.
 - Bestellung: Hölzer gleicher Fertiglänge mit verschiedener Zugabe können dieselbe Bestellnummer tragen. Die Mengen stimmen.
-- Schraube mit großem Kopf in enger Senkung: Der Sechskant kann über Eck in die Bohrungswand ragen. Senkung nach dem Eckmaß wählen.
 - Fachwerkwand mit automatischer Höhe unter einer Decke mit Gefälle: Liegen beide Wandenden außerhalb der Decke, kann das Rähm zu tief sitzen. Höhe von Hand angeben.
 - Dachfenster über einer niedrigen Innenwand: Die Hüllfläche zählt die Fensterfläche zu klein und die Dachfläche entsprechend zu groß, im geprüften Fall 0,80 statt 1,00 m².
 - Umbau, Ansicht des Zustands vor dem Umbau: Von Hand gesetzte Höhenkoten beziehen sich auf das ±0,00 der ganzen Zeichnung, die automatischen auf das des Bestands. Eigene Koten dort prüfen.

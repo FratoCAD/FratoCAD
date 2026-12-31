@@ -32,6 +32,7 @@ use egui_wgpu::{RenderState, RendererOptions, WgpuSetupCreateNew};
 use frato_command::{CommandHost, PartFilter};
 use frato_session::{KernelGeometry, Session};
 use frato_ui::{FileDialogs, FileReply, FileRequest, Marks, Settings, Ui};
+use frato_viewport::gpu::with_windows_compiler;
 use frato_viewport::{Scene, Theme, ViewportState};
 use serde_json::{Value, json};
 
@@ -89,7 +90,8 @@ impl Laps {
 
 impl Desk {
     fn new() -> Self {
-        let setup = WgpuSetupCreateNew::without_display_handle();
+        let mut setup = WgpuSetupCreateNew::without_display_handle();
+        setup.instance_descriptor = with_windows_compiler(setup.instance_descriptor);
         let mut desk = Self {
             session: session(),
             window: Ui::new(Settings::default(), Box::new(NoDialogs)),

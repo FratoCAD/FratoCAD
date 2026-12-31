@@ -834,12 +834,12 @@ fn the_list_counts_by_element_layer_and_size() {
     // 124 at 0.02 are 2.48. The sheet of the wall and the one drawn by hand have staples of two lengths.
     let expected = [
         "\u{feff}Element;Schicht;Befestigung;Maße [mm];Rückenbreite [mm];Abstand am Rand [mm];Abstand im Feld [mm];Platten;Anzahl;Davon auf der Baustelle;Preis je Stück;Preis",
-        "Wand 1;OSB 15;Klammer;1,8x65;11;150;300;2;124;;;",
-        "Wand 1;Gips 12,5;Schraube;3,9x35;;150;300;2;124;;;",
-        "kein Element;OSB 15;Klammer;1,8x50;11;150;300;1;62;;;",
-        "Summe;;Klammer;1,8x50;11;;;;62;;;",
-        "Summe;;Klammer;1,8x65;11;;;;124;;0,02;2,48",
-        "Summe;;Schraube;3,9x35;;;;;124;;;",
+        "Wand 1;OSB 15;Klammer;\"1,8x65\";11;150;300;2;124;;;",
+        "Wand 1;\"Gips 12,5\";Schraube;\"3,9x35\";;150;300;2;124;;;",
+        "kein Element;OSB 15;Klammer;\"1,8x50\";11;150;300;1;62;;;",
+        "Summe;;Klammer;\"1,8x50\";11;;;;62;;;",
+        "Summe;;Klammer;\"1,8x65\";11;;;;124;;0,02;2,48",
+        "Summe;;Schraube;\"3,9x35\";;;;;124;;;",
     ];
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines[..expected.len()], expected);

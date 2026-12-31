@@ -209,6 +209,7 @@ impl Session {
                                 joint.id
                             ),
                         ));
+                        doc.receipts.named(&out.notes, [joint.id]);
                         continue;
                     }
                     let Joint { mut params, pieces, .. } = joint.remapped(&|e| {
@@ -291,6 +292,7 @@ impl Session {
                     }
                     if let Some(twin) = twin {
                         doc.model.remove_joint(joint.id).map_err(model_error)?;
+                        doc.receipts.replace(joint.id, twin);
                         out.notes.push(Message::new(
                             format!("Joint {twin} and joint {} are one now: joint {twin}", joint.id),
                             format!("Verbindung {twin} und Verbindung {} sind jetzt eine: Verbindung {twin}", joint.id),
@@ -330,7 +332,7 @@ impl Session {
                 doc.model
                     .replace_element(survivor, merged)
                     .map_err(model_error)?;
-                edges::join(&mut doc.model, survivor, end - start).map_err(model_error)?;
+                edges::join(&mut doc.model, survivor, end - start, &mut doc.receipts).map_err(model_error)?;
                 for joint in before.joints() {
                     let now = doc.model.joint(joint.id).map(|now| now.params.elements());
                     let now = now.filter(|now| now.contains(&survivor));

@@ -95,9 +95,25 @@ impl Collector {
         Ok(())
     }
 
-    /// Reserves `bytes` of the unpacked budget and returns how many bytes may still be read for
-    /// this one entry.
-    pub fn reserve(&mut self, bytes: u64) -> Result<()> {
+    /// The sizes reserved so far.
+    pub fn total(&self) -> u64 {
+        self.total
+    }
+
+    /// Reserves `bytes` of the unpacked budget for the entry `name`.
+    pub fn reserve(&mut self, name: &str, bytes: u64) -> Result<()> {
+        let most = self.limits.max_model_bytes;
+        if name == crate::archive::MODEL && bytes > most {
+            let (is, may) = (bytes.div_ceil(1 << 20), most >> 20);
+            return Err(Error::limit(
+                format!(
+                    "The drawing is too large: {is} MiB of data, at most {may} MiB can be read"
+                ),
+                format!(
+                    "Die Zeichnung ist zu groß: {is} MiB Daten, höchstens {may} MiB lassen sich lesen"
+                ),
+            ));
+        }
         self.total = self.total.saturating_add(bytes);
         if self.total > self.limits.max_unpacked_bytes {
             return Err(Error::limit(
@@ -138,16 +154,21 @@ pub(crate) fn check_conflicts<'a>(names: impl IntoIterator<Item = &'a str>) -> R
     Ok(())
 }
 
-/// Checks the names of a set of entries about to be written.
-pub(crate) fn check_set<'a>(
-    names: impl IntoIterator<Item = &'a str>,
+/// Checks the names and sizes of the entries about to be written. What depends on the length of the
+/// archive is checked when that is read back.
+pub(crate) fn check_set(
+    model: &[u8],
+    extras: &BTreeMap<String, Vec<u8>>,
     limits: Limits,
 ) -> Result<()> {
-    let names: Vec<&str> = names.into_iter().collect();
     let mut collector = Collector::new(limits);
-    collector.register(crate::archive::MODEL)?;
-    for name in &names {
+    let model = (crate::archive::MODEL, model.len());
+    let extras = extras
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.len()));
+    for (name, size) in std::iter::once(model).chain(extras.clone()) {
         collector.register(name)?;
+        collector.reserve(name, size as u64)?;
     }
-    check_conflicts(names.iter().copied().chain([crate::archive::MODEL]))
+    check_conflicts(extras.map(|(name, _)| name).chain([model.0]))
 }

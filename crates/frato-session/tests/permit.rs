@@ -158,6 +158,29 @@ fn permit(s: &mut Session, more: Value) -> Set {
 }
 
 #[test]
+fn a_level_by_hand_counts_from_the_ground_floor_of_its_stage() {
+    let mut s = Session::new(Arc::new(KernelGeometry));
+    let old = json!({"start":[0,0,1000],"end":[5000,0,1000],"base":1000,
+        "height":2500,"layers":"solid 240 Concrete","storey":"Old"});
+    run(&mut s, "wall.create", old);
+    run(&mut s, "building.mark", json!({"wall":1,"mark":"existing"}));
+    let new = json!({"start":[7000,0,0],"end":[10000,0,0],
+        "height":2500,"layers":"solid 240 Concrete","storey":"EG"});
+    run(&mut s, "wall.create", new);
+    // The top at 3500 is 2500 above the old floor and 3500 above the new one.
+    for (stage, height) in [("before", "+2.50"), ("after", "+3.50")] {
+        let ask = json!({"views":["elevations"],"sheets":"single","paper":"a2",
+            "scale":"50","ground":0,"stage":stage,"name":stage,"language":"en"});
+        let made = run(&mut s, "drawing.permit", ask);
+        let drawing = made.value["drawings"][0].as_u64().unwrap();
+        let level =
+            json!({"drawing":drawing,"view":"side","at":[0,0,3500],"through":[-1200,0,3500]});
+        run(&mut s, "drawing.level", level);
+        assert_eq!(own_texts(&mut s, drawing), [height]);
+    }
+}
+
+#[test]
 fn the_old_elevation_closes_later_doors_even_without_battens() {
     for build in ["masonry_plastered", "frame"] {
         let mut s = Session::new(Arc::new(KernelGeometry));
@@ -254,6 +277,106 @@ fn the_depth_below_unset_ground_does_not_wait_for_the_picture() {
             "warm {warm}: {:?}",
             set.outcome.notes
         );
+    }
+}
+
+#[test]
+fn clear_height_ends_at_the_finished_underside_above_the_mark() {
+    // The cross section is at x=2500. The floor runs from 2500 to 2680.
+    // A beam cut back to 1000 misses it, one ending at 4000 still hangs 200 below it.
+    // Taking 80 off the underside leaves 120 below the floor. Both links must add to 2680.
+    // Narrow holes leave the underside at 2300, as do the steel profiles set at that height.
+    for (case, expected) in [
+        ("short", Some(("2500", "180"))),
+        ("long", Some(("2300", "380"))),
+        ("notch", Some(("2380", "300"))),
+        ("bore", Some(("2300", "380"))),
+        ("edge bore", Some(("2300", "380"))),
+        ("bolt", Some(("2300", "380"))),
+        ("slot", Some(("2300", "380"))),
+        ("lost bore", Some(("2300", "380"))),
+        ("HEB 200", Some(("2300", "380"))),
+        ("IPE 200", Some(("2300", "380"))),
+        ("RO 168.3x8", Some(("2300", "380"))),
+        ("round", Some(("2300", "380"))),
+        ("failed", None),
+    ] {
+        let mut s = if expected.is_some() {
+            Session::new(Arc::new(KernelGeometry))
+        } else {
+            let (s, fake) = Fake::session();
+            fake.fail_cuts
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            s
+        };
+        let y = if case == "edge bore" { 2000 } else { 1900 };
+        let tie = json!({"start":[0,y,2300],"end":[5000,y,2300],
+            "width":200,"height":200,"up":[0,0,1]});
+        match case {
+            "HEB 200" | "IPE 200" | "RO 168.3x8" => {
+                let steel = json!({"start":[0,2000,2300],"end":[5000,2000,2300],"profile":case});
+                run(&mut s, "beam.steel", steel);
+            }
+            "round" => {
+                let round = json!({"start":[0,1840,2300],"end":[5000,1840,2300],"diameter":200});
+                run(&mut s, "beam.round", round);
+            }
+            _ => {
+                run(&mut s, "beam.create", tie);
+            }
+        }
+        match case {
+            "bore" | "edge bore" | "lost bore" => {
+                let x = if case == "lost bore" { 300 } else { 2500 };
+                let d = if case == "edge bore" { 30 } else { 14 };
+                let bore =
+                    json!({"elements":[1],"start":[x,2000,2100],"direction":[0,0,1],"diameter":d});
+                run(&mut s, "joint.drill", bore);
+                if case == "lost bore" {
+                    let shorten = json!({"elements":[1],"by":-1000,"end":"start"});
+                    run(&mut s, "modify.length", shorten);
+                }
+            }
+            "bolt" => {
+                let bolt = json!({"kind":"bolt","start":[2500,2000,2300],"direction":[0,0,1],"diameter":16,"length":200});
+                run(&mut s, "fastener.create", bolt);
+            }
+            "slot" | "notch" => {
+                let mut cut = json!({"elements":[1],"side":"bottom","at":2300,"length":400});
+                if case == "slot" {
+                    cut["from"] = json!(96);
+                    cut["breadth"] = json!(8);
+                } else {
+                    cut["depth"] = json!(80);
+                }
+                run(&mut s, "joint.recess", cut);
+            }
+            "short" | "long" | "failed" => {
+                let x = if case == "long" { 4000 } else { 1000 };
+                let cut = json!({"elements":[1],"point":[x,2000,2300],"normal":[1,0,0],"keep":[500,2000,2400]});
+                run(&mut s, "joint.plane_cut", cut);
+            }
+            _ => {}
+        }
+        let walls = json!({"height":2500,"layers":"solid 240 Concrete","storey":"EG"});
+        around(&mut s, [0, 0], [5000, 4000], 0, &walls);
+        let floor = json!({"measure":"bottom","joist_height":180,"above":"none","along":[0,1,0],"lift_above":false});
+        slab(&mut s, [0, 0], [5000, 4000], 2500, floor);
+        let set = permit(
+            &mut s,
+            json!({"views":["sections"],"scale":"50","paper":"a2","ground":0}),
+        );
+        if let Some((clear, thick)) = expected {
+            set.check("Querschnitt", &[(clear, 1), (thick, 1)]);
+        } else {
+            set.check("Querschnitt", &[("2300", 0), ("2500", 0), ("180", 1)]);
+            assert!(
+                set.outcome
+                    .notes
+                    .iter()
+                    .any(|note| note.en.contains("clear height unknown") && note.en.contains("#1"))
+            );
+        }
     }
 }
 

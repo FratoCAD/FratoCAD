@@ -116,6 +116,31 @@ impl Ray<'_> {
     }
 }
 
+impl crate::Part {
+    /// First entry into the finished wood along an infinite line in the part's local frame.
+    /// The signed distance from the origin may be negative. A miss is not a failed measurement.
+    pub fn first_on_line(&self, origin: DVec3, direction: DVec3) -> crate::Result<Option<f64>> {
+        let direction = direction
+            .try_normalize()
+            .filter(|_| origin.is_finite())
+            .ok_or(crate::ModelError::Invalid("invalid measuring line"))?;
+        // For a free surface through_shape may substitute the box. Never dimension that.
+        if matches!(self.blank, Shape::Body { .. })
+            || self
+                .cuts
+                .iter()
+                .any(|c| matches!(c.cut, Cut::Remove(Shape::Body { .. })))
+        {
+            return Err(crate::ModelError::Invalid(
+                "cannot measure a free body on a line",
+            ));
+        }
+        let cuts: Vec<_> = self.cuts.iter().map(|c| c.cut.clone()).collect();
+        let wood = through_part(&self.blank, &cuts, &Line { origin, direction });
+        Ok(wood.first().map(|span| span.from))
+    }
+}
+
 /// Where the line runs through the blank without its cuts, in order along it. Line, blank and cuts are given in one frame.
 /// A line in a face is in the wood where there is wood on either side of it, however it is rounded.
 pub(crate) fn through_part(blank: &Shape, cuts: &[Cut], line: &Line) -> Vec<Span> {

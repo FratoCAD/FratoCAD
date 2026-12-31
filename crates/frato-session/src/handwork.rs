@@ -429,7 +429,7 @@ fn same_directions(a: &Frame, b: &Frame) -> bool {
     a.x().distance(b.x()) <= SAME_DIRECTION && a.y().distance(b.y()) <= SAME_DIRECTION
 }
 
-fn same_frame(a: &Frame, b: &Frame) -> bool {
+pub(crate) fn same_frame(a: &Frame, b: &Frame) -> bool {
     a.origin().distance(b.origin()) <= SAME_LENGTH && same_directions(a, b)
 }
 

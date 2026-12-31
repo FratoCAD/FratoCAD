@@ -90,9 +90,9 @@ fn small_openings_are_measured_over_and_large_ones_taken_off() {
         .collect();
     assert_eq!(rows.len(), 3, "{text}");
     for (row, expected) in rows.iter().zip([
-        "800 x 1200 mm, übermessen;1;;0,96",
-        "1000 x 1500 mm, übermessen;1;;1,88",
-        "1500 x 1500 mm, abgezogen;1;;2,81",
+        "800 x 1200 mm, übermessen\";1;;0,96",
+        "1000 x 1500 mm, übermessen\";1;;1,88",
+        "1500 x 1500 mm, abgezogen\";1;;2,81",
     ]) {
         assert!(row.contains(expected), "{row}");
     }
@@ -174,6 +174,13 @@ fn an_opening_goes_where_it_is_measured_and_stays_there() {
     roof(&mut s);
     let whole = state(&mut s);
     let rafters = called(&s, "Sparren");
+
+    // The ridge is 3500 / 0.8 = 4375 up. Beyond it the middle at (6600, 4420) would fit
+    // perfectly on side 3, at 3000 from its left end and 2000 up from its eaves.
+    let beyond = json!({"side": 1, "position": 6200, "up": 5550});
+    let error = run_err(&mut s, "roof.opening", beyond);
+    assert!(error.to_string().contains("roof side 1"), "{error}");
+    assert_eq!(state(&mut s), whole);
 
     // 2000 up the slope from the eaves at -500 are 1600 level: the lower edge is at 1100, the middle of
     // 1200 up the slope at 1100 + 480.
@@ -278,6 +285,7 @@ fn an_opening_goes_where_it_is_measured_and_stays_there() {
         (json!({}), "say where the opening goes"),
         (json!({"from": [1000, 1000, 0]}), "give both corners"),
         (json!({"position": 100}), "on which side"),
+        (json!({"side": 3, "at": [2000, 1500, 0]}), "not both"),
         (json!({"side": 2}), "no roof surface rises"),
         (json!({"side": 7}), "there is no side 7"),
         (json!({"at": [1000, 9000, 0]}), "no roof surface over"),

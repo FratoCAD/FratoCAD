@@ -127,6 +127,30 @@ fn continuous_corners_and_tees_have_no_gap_or_double_count() {
 }
 
 #[test]
+fn a_point_picks_the_storey_under_the_local_wall_top() {
+    let mut s = drawing();
+    wall(&mut s, [0., 0.], [6000., 0.], "solid 115 Brick masonry");
+    run(
+        &mut s,
+        "wall.edit",
+        json!({"wall": 1, "heights": "2500;4500"}),
+    );
+    let upper = json!({"start": [300, 0, 3500], "end": [2700, 0, 3500], "height": 2500,
+                       "side": "right", "layers": "solid 240 Concrete"});
+    run(&mut s, "wall.create", upper);
+
+    // Brick reaches 2500 + x / 3: only 2800 under the concrete at x = 900, but 3900 at
+    // x = 4200. Each window removes 1.2 × 1.2 m times the thickness of the wall picked.
+    let mut volume = 6.0 * 3.5 * 0.115 + 2.4 * 2.5 * 0.240;
+    for (x, z, id, thick) in [(900, 4450, 2, 0.240), (4200, 3800, 1, 0.115)] {
+        let cut = run(&mut s, "wall.opening", json!({"at": [x, -50, z]}));
+        assert_eq!(cut.value["wall"], id);
+        volume -= 1.2 * 1.2 * thick;
+        close(totals(&mut s).2, volume);
+    }
+}
+
+#[test]
 fn the_two_edges_of_a_solid_head_follow_the_roof_and_openings_must_fit() {
     for (across, pitch) in [(false, 0.7_f64), (true, 0.75)] {
         let mut s = drawing();

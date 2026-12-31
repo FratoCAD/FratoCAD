@@ -55,7 +55,8 @@ impl CsvSettings {
 
 /// Writes the heading, the rows and the totals row. Text that Excel could take for a formula
 /// (first character `=`, `+`, `-`, `@`, tab or carriage return, ignoring leading spaces) gets a
-/// leading apostrophe; numbers are never touched.
+/// leading apostrophe. Behind a sign inside the text that separates cells in some program, `+` and `-`
+/// get it only if the piece holds `(`, `|` or `!`: `EG, +2,80 m` is no formula. Numbers are never touched.
 pub fn to_csv(table: &Table, settings: &CsvSettings) -> Result<Vec<u8>> {
     list_to_csv(&ListTable::from(table), settings)
 }
@@ -137,16 +138,25 @@ fn cell_text(cell: &Cell, settings: &CsvSettings) -> String {
     }
 }
 
+/// What separates cells or lines in one program or another, whatever this file uses.
+const SEPARATORS: [char; 5] = [',', ';', '\t', '\r', '\n'];
+
 fn escape_text(text: &str, settings: &CsvSettings) -> String {
-    let risky = text
-        .trim_start_matches(' ')
-        .starts_with(['=', '+', '-', '@', '\t', '\r']);
-    let protected = if risky {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    };
-    if protected.contains([settings.separator, '"', '\r', '\n']) {
+    let mut protected = String::with_capacity(text.len() + 1);
+    let separators = |c: char| c == settings.separator || SEPARATORS.contains(&c);
+    for piece in text.split_inclusive(separators) {
+        let bare = piece.trim_start_matches(' ');
+        let is_first = protected.is_empty();
+        let can_reckon = is_first || piece.contains(['(', '|', '!']);
+        if bare.starts_with(['=', '@'])
+            || can_reckon && bare.starts_with(['+', '-'])
+            || is_first && bare.starts_with(['\t', '\r'])
+        {
+            protected.push('\'');
+        }
+        protected.push_str(piece);
+    }
+    if protected.contains(separators) || protected.contains('"') {
         format!("\"{}\"", protected.replace('"', "\"\""))
     } else {
         protected

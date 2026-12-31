@@ -56,7 +56,7 @@ pub(crate) fn read(root: &Path, limits: &Limits) -> Result<Collector> {
                 pending.push((path, name));
             } else if kind.is_file() {
                 let size = meta.len();
-                collector.reserve(size)?;
+                collector.reserve(&name, size)?;
                 let mut data = Vec::new();
                 fs::File::open(&path)
                     .and_then(|file| file.take(size.saturating_add(1)).read_to_end(&mut data))

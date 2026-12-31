@@ -1255,7 +1255,7 @@ fn the_replacement_cannot_take_over_the_surveyed_corners() {
             assert_eq!(amounts.sum::<usize>(), count, "{state}");
             // The note counts the new wall as omitted; compare all stock rows and totals.
             csv.lines()
-                .take_while(|line| !line.starts_with("Wegen Bauzustand"))
+                .take_while(|line| !line.starts_with("\"Wegen Bauzustand"))
                 .collect::<Vec<_>>()
                 .join("\n")
         })

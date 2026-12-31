@@ -21,7 +21,6 @@ use crate::recipe::{Built, Plans, Recipe};
 use crate::roofs::material;
 use crate::session::Session;
 use crate::specs::{PRESET, choice, p, spec, t};
-use crate::wall_outline::inside;
 use crate::walls::{count, flag, length, next_number, one_of};
 
 const PLACES: [Choice; 2] = [
@@ -165,7 +164,12 @@ fn floor_with(plans: &Plans, args: &Args, girder: Option<u32>) -> Result<u32, Co
             }
         }
         (None, Some(point)) => {
-            floors.retain(|floor| inside(&floor.corners, point.truncate()));
+            // A point on either edge still names this floor, also after a turn.
+            floors.retain(|floor| {
+                floor_over(&floor.corners, point.truncate(), DVec2::X, 2.0 * AT_EDGE)
+                    .iter()
+                    .any(|[a, b]| *a <= AT_EDGE && *b >= -AT_EDGE)
+            });
             // One who points from below means the floor above, also who stands on another floor.
             let is_over = |floor: &&FloorPlan| {
                 floor.height_at(Surface::Top, point.truncate()) > point.z + EVEN
@@ -209,7 +213,7 @@ const AT_EDGE: f64 = 1.0;
 /// So much beyond the edge comes from the arithmetic only.
 const EXACT: f64 = 1e-3;
 /// A girder is no shorter than this.
-const SHORTEST: f64 = 300.0;
+const SHORTEST: f64 = 300.0 - 1e-6;
 /// A girder that meets a wall at less than this (sine of the angle) does not end at it.
 const FLAT: f64 = 0.2;
 
@@ -428,7 +432,8 @@ fn cut(beam: &Girder, corners: &[DVec2]) -> Option<(DVec2, DVec2, bool)> {
     let along = (beam.to - beam.from).normalize_or_zero();
     let length = beam.from.distance(beam.to);
     let floor = floor_over(corners, beam.from, along, beam.section.width).into_iter();
-    let floor = floor.filter(|[low, high]| *low < length && *high > 0.0);
+    // Do not add the gap between two wings to the usable length.
+    let floor = floor.filter(|[low, high]| high.min(length) - low.max(0.0) >= SHORTEST);
     let [low, high] = floor.reduce(|all, own| [all[0].min(own[0]), all[1].max(own[1])])?;
     let (low, high) = (low.max(0.0), (length - high).max(0.0));
     let from = if low > EXACT {
@@ -441,7 +446,7 @@ fn cut(beam: &Girder, corners: &[DVec2]) -> Option<(DVec2, DVec2, bool)> {
     } else {
         beam.to
     };
-    (length - low - high >= SHORTEST).then_some((from, to, low.max(high) > AT_EDGE))
+    Some((from, to, low.max(high) > AT_EDGE))
 }
 
 /// Whether an end that lies inside the floor stayed while the edge before it went.
@@ -493,12 +498,17 @@ pub(crate) fn settle(
         })
         .collect();
     for (id, mut floor) in floors {
-        let was = twin(&floor, before);
-        let Some(was) = was.filter(|was| meant.contains(&floor.number) || is_changed(was, &floor))
-        else {
+        let Some(was) = twin(&floor, before) else {
             continue;
         };
-        settle_one(was, &mut floor, plans, notes)?;
+        let walls = supports(plans, &floor);
+        if !meant.contains(&floor.number)
+            && !is_changed(was, &floor)
+            && (walls.is_empty() || walls == was.walls)
+        {
+            continue;
+        }
+        settle_one(was, &mut floor, walls, notes)?;
         if let Some(Recipe::Floor(own)) = plans.get_mut(&id).map(|plan| &mut plan.recipe) {
             **own = floor;
         }
@@ -509,7 +519,7 @@ pub(crate) fn settle(
 fn settle_one(
     was: &FloorPlan,
     floor: &mut FloorPlan,
-    plans: &Plans,
+    walls: Vec<Support>,
     notes: &mut Vec<Message>,
 ) -> Result<(), Message> {
     let has_edge = floor.corners != was.corners;
@@ -541,9 +551,9 @@ fn settle_one(
     }
     floor.girders.retain(|own| !gone.contains(&own.beam.id));
     let (mut joined, mut stopped) = (Vec::new(), BTreeSet::new());
-    if has_edge || !shorter.is_empty() {
+    let changed_walls = !walls.is_empty() && walls != was.walls;
+    if has_edge || !shorter.is_empty() || !meant.is_empty() || changed_walls {
         let mut look = floor.floor();
-        let walls = supports(plans, floor);
         if !walls.is_empty() {
             look.walls = walls;
         }
@@ -554,7 +564,22 @@ fn settle_one(
         // Every other error is told when the floor is built.
         while tries > 0 {
             tries -= 1;
-            match frato_floor::build(&look) {
+            let result = frato_floor::build(&look).and_then(|output| {
+                for note in output.notes {
+                    if let frato_floor::Note::NoGirderBearing(id) = note
+                        && (has_edge || changed_walls || meant.contains(&id))
+                    {
+                        return Err(FloorError::GirderNowhere(id));
+                    }
+                }
+                Ok(())
+            });
+            match result {
+                Err(err @ FloorError::GirderNowhere(id))
+                    if !has_edge && (changed_walls || meant.contains(&id)) =>
+                {
+                    return Err(refusal(&err));
+                }
                 Err(FloorError::GirderNowhere(id) | FloorError::GirderSize(id))
                     if !meant.contains(&id) =>
                 {

@@ -105,7 +105,7 @@ fn into_kind(
             continue;
         };
         let gone = doc.model.convert_element(*id, next).map_err(model_error)?;
-        say_gone(&before, *id, &gone, outcome);
+        say_gone(&before, *id, &gone, outcome, &mut doc.receipts);
         // The guest of a notch grows in thickness only as a panel, on all sides as a beam.
         for joint in doc.model.joints() {
             if let JointParams::Notch(notch) = &joint.params
@@ -168,7 +168,7 @@ fn into_bores(doc: &mut Doc, ids: &[ElementId], outcome: &mut Outcome) -> Result
     for id in ids {
         if doc.model.element(*id).is_some() {
             let gone = doc.model.remove_element(*id).map_err(model_error)?.joints;
-            say_gone(&before, *id, &gone, outcome);
+            say_gone(&before, *id, &gone, outcome, &mut doc.receipts);
         }
     }
     let others: Vec<ElementId> = doc.model.elements().map(|(id, _)| id).collect();
@@ -270,15 +270,22 @@ fn say_rest(before: &Model, doc: &Doc, outcome: &mut Outcome) {
     is.say_measures(&was, after, &BTreeSet::new(), &mut outcome.notes);
 }
 
-fn say_gone(model: &Model, id: ElementId, gone: &[Joint], outcome: &mut Outcome) {
+fn say_gone(
+    model: &Model,
+    id: ElementId,
+    gone: &[Joint],
+    outcome: &mut Outcome,
+    receipts: &mut crate::commands::Receipts,
+) {
     let name = model.called(id);
-    outcome.notes.extend(gone.iter().map(|joint| {
+    for joint in gone {
         let joint = joint.id;
-        Message::new(
+        outcome.notes.push(Message::new(
             format!("Joint {joint} went from {name}: the part is of another kind now."),
             format!("Die Verbindung {joint} ist für {name} entfallen: Das Teil ist jetzt von anderer Art."),
-        )
-    }));
+        ));
+        receipts.named(&outcome.notes, [joint]);
+    }
 }
 
 fn unfit_note(model: &Model, unfit: &[ElementId], is_panel: bool) -> Message {

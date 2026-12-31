@@ -290,6 +290,11 @@ fn a_closed_wall_is_lapped_at_its_corners() {
     }
     assert_eq!(findings(&mut s), json!([]));
 
+    // Re-entering the corners without the flag must keep the return and both laps.
+    let ring = built(&mut s);
+    run(&mut s, "timberwall.edit", json!({"points": corners}));
+    assert_eq!(built(&mut s), ring);
+
     // The post of a corner fills it.
     let narrow = run_err(&mut s, "timberwall.edit", json!({"corner_width": 130}));
     assert!(
@@ -1067,15 +1072,141 @@ fn a_length_that_no_longer_fits_is_dropped() {
     }
 }
 
+/// A point on a face beats another face within reach, beside it or one storey down.
+#[test]
+fn an_opening_goes_in_the_nearest_frame() {
+    for (first, second, at, wanted) in [
+        ([0, 0], [900, 0], json!([1000, 900, 1100]), 2),
+        ([900, 0], [0, 0], json!([1000, 900, 1100]), 1),
+        // 3000 is 500 above the lower plate but on the upper wall.
+        ([0, 0], [0, 2800], json!([1000, 0, 3000]), 2),
+        // A plan point has no height, not even on an upper storey.
+        ([0, 2800], [900, 2800], json!([1000, 900]), 2),
+    ] {
+        let mut s = real();
+        for [y, z] in [first, second] {
+            run(
+                &mut s,
+                "timberwall.create",
+                json!({"points": [[0, y, z], [4400, y, z]]}),
+            );
+        }
+        let gap = run(
+            &mut s,
+            "timberwall.opening",
+            json!({"at": at, "width": 900}),
+        );
+        assert_eq!(gap.value["timberwall"], wanted, "{at}");
+        let [y, z] = if wanted == 1 { first } else { second };
+        // Posts 140 wide beside x=1000..1900, centred in a 140 × 2500 wall.
+        for x in [930.0, 1970.0] {
+            let centre = [x, f64::from(y + 70), f64::from(z + 1250)];
+            assert!(
+                named(&s, "Stiel")
+                    .into_iter()
+                    .any(|id| middle(&s, id) == centre),
+                "{at} {centre:?}"
+            );
+        }
+    }
+    // At the T the pick touches the long wall's inner face; the partition ends 50 mm to its left.
+    let mut s = real();
+    for points in [
+        [[4000, 140, 2800], [4000, 4000, 2800]],
+        [[0, 0, 2800], [8000, 0, 2800]],
+    ] {
+        run(&mut s, "timberwall.create", json!({"points": points}));
+    }
+    let gap = run(
+        &mut s,
+        "timberwall.opening",
+        json!({"at": [4050, 140, 4000], "width": 600}),
+    );
+    assert_eq!(gap.value["timberwall"], 2);
+    // Given the wall, a pick on the ground still moves the opening upstairs.
+    run(
+        &mut s,
+        "timberwall.opening",
+        json!({"timberwall": 2, "opening": 1, "at": [2000, 0, 0]}),
+    );
+    assert!(
+        named(&s, "Stiel")
+            .into_iter()
+            .any(|id| middle(&s, id) == [1930.0, 70.0, 4050.0])
+    );
+}
+
+/// Redrawing from the other end need not turn the wall over. Even opening or
+/// closing the line leaves the window on the same side of the same corner.
+#[test]
+fn redrawing_from_the_other_end_keeps_the_posts_in_place() {
+    let straight = &[[0, 0, 0], [4400, 0, 0]][..];
+    let ring = &[[0, 0, 0], [6000, 0, 0], [6000, 4000, 0], [0, 4000, 0]][..];
+    let angle = &ring[..3];
+    for (points, closed, edit) in [
+        (straight, false, json!({})),
+        (straight, false, json!({"inside": "right"})),
+        (angle, false, json!({})),
+        (angle, false, json!({"inside": "right"})),
+        (ring, true, json!({"closed": false})),
+        (ring, false, json!({"closed": true})),
+    ] {
+        let mut s = real();
+        let side = if points == ring { 2 } else { 1 };
+        run(
+            &mut s,
+            "timberwall.create",
+            json!({"points": points, "closed": closed}),
+        );
+        run(
+            &mut s,
+            "timberwall.opening",
+            json!({"side": side, "position": 1000, "width": 900}),
+        );
+        if points == straight {
+            run(
+                &mut s,
+                "timberwall.edit",
+                json!({"side": 1, "posts": "2700/3100"}),
+            );
+        }
+        let mut reversed = points.to_vec();
+        reversed.reverse();
+        run(
+            &mut s,
+            "timberwall.edit",
+            with(&edit, &json!({"points": reversed})),
+        );
+        // The posts flanking 1000..1900 stand 70 off each jamb and 70 in from the line.
+        let centres: Vec<_> = named(&s, "Stiel")
+            .into_iter()
+            .map(|id| middle(&s, id))
+            .collect();
+        for at in [930.0, 1970.0] {
+            let xy = if side == 1 { [at, 70.0] } else { [5930.0, at] };
+            assert!(
+                centres.contains(&[xy[0], xy[1], 1250.0]),
+                "{points:?} {edit}"
+            );
+        }
+        if points == straight {
+            for x in [2700.0, 3100.0] {
+                assert!(centres.contains(&[x, 70.0, 1250.0]));
+            }
+        }
+    }
+}
+
 /// `inside` names the side of the line as it was drawn, and what is in the wall stays where it is when that changes.
 #[test]
 fn the_inside_is_named_as_seen_along_the_line() {
     let window = |position: i32| json!({"position": position, "width": 900});
+    let points = [[0, 0, 0], [4400, 0, 0]];
     let mut s = real();
     run(
         &mut s,
         "timberwall.create",
-        json!({"points": [[0, 0, 0], [4400, 0, 0]], "inside": "left"}),
+        json!({"points": points, "inside": "left"}),
     );
     run(&mut s, "timberwall.opening", window(1000));
     let left = built(&mut s);
@@ -1089,15 +1220,94 @@ fn the_inside_is_named_as_seen_along_the_line() {
     run(&mut other, "timberwall.opening", window(2500));
     let right = built(&mut other);
     assert_ne!(left, right);
-    for (inside, wanted) in [
-        ("left", &left),
-        ("right", &right),
-        ("right", &right),
-        ("left", &left),
+    for (edit, wanted) in [
+        (json!({"inside": "left"}), &left),
+        (json!({"inside": "right"}), &right),
+        (json!({"inside": "right"}), &right),
+        (json!({"points": points}), &right),
+        (json!({"points": points, "inside": "left"}), &left),
+        (json!({"points": points, "inside": "right"}), &right),
+        (json!({"inside": "left"}), &left),
     ] {
-        run(&mut s, "timberwall.edit", json!({"inside": inside}));
-        assert_eq!(&built(&mut s), wanted, "{inside}");
+        run(&mut s, "timberwall.edit", edit.clone());
+        assert_eq!(&built(&mut s), wanted, "{edit}");
     }
+}
+
+#[test]
+fn retracing_is_decided_by_both_ends_even_after_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = json!({"path":dir.path().join("turn.frato")});
+    for inside in ["right", "left"] {
+        let right = inside == "right";
+        let zero = [0.0; 3];
+        let end = [5000., 0., 0.];
+        let mut cases = Vec::new();
+        for y in [0., 1., 20., 200.] {
+            cases.push((vec![zero, [(25e6_f64 - y * y).sqrt(), y, 0.]], true));
+        }
+        for a in [179.99_f64, 180., 181.] {
+            let (sin, cos) = a.to_radians().sin_cos();
+            cases.push((vec![zero, [5000. * cos, 5000. * sin, 0.]], false));
+        }
+        cases.push((vec![[2500., 0., 0.], [-2500., 0., 0.]], false));
+        cases.push((vec![zero, end, [5000., 4000., 0.]], false));
+        for (points, back) in cases {
+            let mut s = real();
+            let wall = json!({"points":[zero,end],"inside":inside});
+            run(&mut s, "timberwall.create", wall);
+            let gap = json!({"at":[1500,0,1000],"width":900});
+            run(&mut s, "timberwall.opening", gap);
+            let mut line = points.clone();
+            if back {
+                line.reverse();
+            }
+            run(&mut s, "timberwall.edit", json!({"points":line}));
+            let [[x, y, _], [u, v, _], ..] = points[..] else {
+                unreachable!()
+            };
+            let (c, t) = ((u - x) / 5000., (v - y) / 5000.);
+            // 1500 is the first jamb in the built direction: centre 1050 or 1950.
+            let (mid, off) = if right { (1050., -70.) } else { (1950., 70.) };
+            run(&mut s, "file.save", file.clone());
+            let mut reopened = real();
+            run(&mut reopened, "file.open", file.clone());
+            for s in [&s, &reopened] {
+                for at in [mid - 520., mid + 520.] {
+                    assert!(
+                        named(s, "Stiel").into_iter().any(|id| {
+                            let [a, b, _] = middle(s, id);
+                            (a - x - at * c + off * t).hypot(b - y - at * t - off * c) < 1e-5
+                        }),
+                        "{inside} {line:?} {at}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// At this offset the distance rounds to just over 6000. The centre of a 140 mm
+/// sill lies 70 mm to the right of the line, also after the edit.
+#[test]
+fn turning_at_the_stock_limit_keeps_the_side_and_two_whole_timbers() {
+    let mut s = real();
+    run(
+        &mut s,
+        "timberwall.create",
+        json!({"points":[[0,0,0],[6000,0,0]],"inside":"right","longest":6000}),
+    );
+    let (sin, cos) = 23_f64.to_radians().sin_cos();
+    let end = [30000.0 + 6000.0 * cos, 6000.0 * sin, 0.0];
+    run(
+        &mut s,
+        "timberwall.edit",
+        json!({"points":[[30000,0,0],end]}),
+    );
+    let sill = named(&s, "Schwelle");
+    assert_eq!((sill.len(), named(&s, "Rähm").len()), (1, 1));
+    let [x, y, _] = middle(&s, sill[0]);
+    assert!(((x - 30000.0) * sin - y * cos - 70.0).abs() < 1e-6);
 }
 
 /// Each side of a closed wall with an inner corner gets another length, and another side goes along. Where that one would become

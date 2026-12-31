@@ -799,6 +799,144 @@ fn split_and_welded_timbers_keep_the_fasteners_they_meet() {
 }
 
 #[test]
+fn a_round_recess_has_to_clear_the_corners_of_the_hexagon() {
+    let down = at(TOP, DVec3::NEG_Z);
+    // M16: 24 across flats, 48 / sqrt(3) = 27.7128 across corners.
+    // Allowing 0.1 for rounding leaves 27.6128. With 13 across the flats,
+    // 26 / sqrt(3) - 0.1 = 14.9111, so a 15 mm recess fits but 14 does not.
+    for (kind, diameter, nut, narrow, fits) in [
+        (FastenerKind::Bolt, 16.0, false, 24.0, 27.713),
+        (FastenerKind::Bolt, 16.0, true, 27.612, 27.613),
+        (FastenerKind::Screw, 8.0, false, 14.0, 15.0),
+        (FastenerKind::Rod, 8.0, true, 14.0, 15.0),
+    ] {
+        let (mut model, _) = stack(&[200.0]);
+        let mut parts = FastenerParts::new(kind, diameter);
+        parts.washers = Some(Washers::None);
+        let sink = if nut { &mut parts.nut } else { &mut parts.head };
+        sink.depth = 10.0;
+        sink.diameter = Some(fits);
+        let mut old = place(&model, &parts, &down, None).unwrap();
+        if nut {
+            old.parts.nut.diameter = Some(narrow);
+        } else {
+            old.parts.head.diameter = Some(narrow);
+        }
+        assert!(matches!(
+            place(&model, &old.parts, &down, None),
+            Err(ModelError::Unfit(IssueKind::SinkTooNarrow { .. }))
+        ));
+        // The same size was legal in old files. It must load and report the problem.
+        model
+            .add_joint(JointParams::Fastener(Box::new(old)))
+            .unwrap();
+        let saved = serde_json::to_string(&model).unwrap();
+        let back: Model = serde_json::from_str(&saved).unwrap();
+        assert!(
+            back.issues()
+                .iter()
+                .any(|issue| matches!(issue.kind, IssueKind::SinkTooNarrow { .. }))
+        );
+    }
+    // 19 is below the hexagon's 34 / sqrt(3) = 19.63, but these heads are round.
+    let (model, _) = stack(&[200.0]);
+    for head in [ScrewHead::Countersunk, ScrewHead::Flange] {
+        let mut screw = FastenerParts::new(FastenerKind::Screw, 10.0);
+        screw.screw_head = Some(head);
+        screw.head = Sink {
+            depth: 10.0,
+            diameter: Some(19.0),
+        };
+        assert!(place(&model, &screw, &down, None).is_ok());
+    }
+}
+
+#[test]
+fn a_tight_recess_does_not_hide_a_bolt_that_misses_the_lower_timber() {
+    // Bolts at x = 200 and 700. Keeping x < 450 loses one, x < 100 loses both.
+    for (end, both) in [(450.0, false), (100.0, true)] {
+        let (mut model, ids) = stack(&[200.0, 200.0]);
+        let row = Placement {
+            along: Some(DVec3::X),
+            count: 2,
+            spacing: Some(500.0),
+            ..at(v(200.0, 50.0, 0.0), DVec3::NEG_Z)
+        };
+        let mut bolt = FastenerParts::new(FastenerKind::Bolt, 16.0);
+        bolt.washers = Some(Washers::None);
+        bolt.head = Sink {
+            depth: 10.0,
+            diameter: Some(30.0),
+        };
+        let mut old = place(&model, &bolt, &row, None).unwrap();
+        old.parts.head.diameter = Some(24.0);
+        model
+            .add_joint(JointParams::Fastener(Box::new(old)))
+            .unwrap();
+        model
+            .add_joint(JointParams::PlaneCut(PlaneCut {
+                element: ids[1],
+                point: v(end, 0.0, 100.0),
+                normal: DVec3::X,
+                keep: v(0.0, 0.0, 100.0),
+            }))
+            .unwrap();
+        let expected = if both {
+            IssueKind::FastenerMisses(ids[1])
+        } else {
+            IssueKind::FastenersShort { missing: 1, of: 2 }
+        };
+        let issues = model.issues();
+        assert_eq!(issues[0].kind, expected);
+        assert!(matches!(issues[1].kind, IssueKind::SinkTooNarrow { .. }));
+    }
+}
+
+#[test]
+fn a_screw_in_one_timber_keeps_its_recess_without_a_shank_bore() {
+    // The thread starts in the first timber. Only a real thread bore of 20
+    // already clears the entire recess. The tip is 10 + 110 below the top.
+    for (thread, tools, axis_depth, rim_depth) in [
+        (6.0, 2, 120.0, 10.0),
+        (0.0, 1, 10.0, 10.0),
+        (20.0, 1, 120.0, 120.0),
+    ] {
+        let (mut model, ids) = stack(&[200.0]);
+        let screw = FastenerParts {
+            length: Some(110.0),
+            hole: Some(20.0),
+            thread_hole: Some(thread),
+            head: Sink {
+                depth: 10.0,
+                diameter: Some(20.0),
+            },
+            ..FastenerParts::new(FastenerKind::Screw, 8.0)
+        };
+        add(&mut model, &screw, &at(TOP, DVec3::NEG_Z));
+        let part = model.part(ids[0]).unwrap();
+        let cuts: Vec<_> = part.cuts.into_iter().map(|c| c.cut).collect();
+        assert_eq!(cuts.len(), tools);
+        // Probe the finished wood just inside and outside each radius, from local z = 200.
+        for (r, depth) in [
+            (2.99, axis_depth),
+            (3.01, rim_depth),
+            (9.99, rim_depth),
+            (10.01, 0.0),
+        ] {
+            let line = crate::spans::Line {
+                origin: v(500.0 + r, 50.0, 200.0),
+                direction: DVec3::NEG_Z,
+            };
+            let wood = crate::spans::inside_part(&part.blank, &cuts, &line);
+            assert!(
+                (wood[0].from - depth).abs() < 1e-6,
+                "{thread}, {r}: {wood:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_seat_in_a_slanting_face_is_measured_square_to_the_bolt() {
     // The nut side of the same bolt: 60 * sqrt 2 of wood below 45 degrees, seats sunk by 30.
     let (mut model, _) = stack(&[60.0]);

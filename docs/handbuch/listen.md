@@ -253,7 +253,7 @@ liste production gruppen.xlsx je=group
 liste production drucken.pdf
 ```
 
-- Endet der Dateiname auf `.xlsx`, entsteht eine Excel-Datei, bei `.pdf` entstehen Seiten zum Drucken. Sonst entsteht eine CSV-Datei. Das gilt für alle Listen, auch für den Zuschnittplan.
+- Endet der Dateiname auf `.xlsx`, entsteht eine Excel-Datei, bei `.pdf` entstehen Seiten zum Drucken, bei `.csv` eine CSV-Datei. Andere Endungen nimmt das Programm nicht an. Das gilt für alle Listen, auch für den Zuschnittplan.
 - Die Seiten sind A4, hoch oder quer, je nachdem, wie viel Platz die Spalten brauchen. Nur sehr breite Listen werden A3. Oben stehen Titel, Projekt und das eigene Logo, die Kopfzeile steht auf jeder Seite, unten stehen Datum und Seitenzahl.
 - Eine CSV-Datei hat Semikolon als Trennzeichen, das Komma als Dezimalzeichen und UTF-8 mit Kennung, damit Excel die Umlaute richtig liest. Mit `sprache=en` trennt das Komma, und Zahlen haben einen Punkt. Kopfzeile: `Nr.;Anzahl;Name;Gruppe;…;Breite [mm];…`.
 - In der Excel-Datei sind Zahlen Zahlen. Die Kopfzeile ist fett und bleibt beim Blättern stehen. Zwischen- und Gesamtsummen sind Formeln (`SUBTOTAL`). Summen entstehen aus den genauen Werten, deshalb kann die letzte Stelle von der Summe der gerundeten Zeilen abweichen. Texte bleiben immer Text, auch wenn sie wie eine Formel beginnen.

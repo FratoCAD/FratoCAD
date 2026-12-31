@@ -4,8 +4,8 @@
 //! turns its blank onto the first one's blank and its cuts onto the first one's cuts, within the
 //! tolerances, and material, section and (by setting) name agree. Cuts are compared as
 //! descriptions: planes by normal and distance, boxes and prisms by their corner points, cylinders
-//! by axis end points and radius. A bore or a box square to the blank counts only as far as it is in
-//! the blank, because how far the other timber went on makes no difference to this one. Two other
+//! by axis end points, direction and diameter. A bore or a box square to the blank counts only as
+//! far as it is in the blank, because how far the other timber went on makes no difference to this one. Two other
 //! descriptions of the same void are treated as different parts; the net volume only catches the
 //! opposite error. Bodies from other
 //! programs are the same only if their faces and edges are, one by one, in the same position in the
@@ -161,37 +161,65 @@ fn compared(parts: &[PartInput], settings: &IdentitySettings) -> Result<Vec<Vec<
         prepared.push((index, Prepared::new(part, settings)?));
     }
 
-    // Parts are only compared with the first part of each group, so a group never depends on a
-    // chain of near matches. The bucket holds only tolerance-free facts.
-    let mut groups: Vec<(usize, Vec<Found>)> = Vec::new(); // (representative position, members)
-    let mut buckets: HashMap<BucketKey, Vec<usize>> = HashMap::new();
-    for (position, (index, item)) in prepared.iter().enumerate() {
-        let key = item.bucket_key(settings.compare_names);
-        let candidates = buckets.entry(key).or_default();
-        let found = candidates.iter().copied().find_map(|group| {
-            let (rep, _) = groups.get(group)?;
-            let (_, rep) = prepared.get(*rep)?;
-            Some((group, rep.equivalent(item, settings)?))
-        });
-        match found {
-            Some((group, (rigid, cuts))) => {
-                if let Some((_, members)) = groups.get_mut(group) {
-                    let index = *index;
-                    members.push(Found { index, rigid, cuts });
-                }
+    // Tolerance is not transitive. Choose between overlapping groups by size, not
+    // by arrival: the short and long ends must never share a number via the middle.
+    // Keep only distinct witnesses, so a run of identical studs stays linear.
+    struct Group<'a> {
+        witnesses: Vec<&'a Prepared>,
+        members: Vec<usize>,
+    }
+    let mut by_size: Vec<_> = prepared.iter().enumerate().collect();
+    by_size.sort_by_cached_key(|(_, (_, item))| item.size_key());
+    let mut buckets: HashMap<BucketKey, Vec<Group>> = HashMap::new();
+    for (position, (_, item)) in by_size {
+        let groups = buckets
+            .entry(item.bucket_key(settings.compare_names))
+            .or_default();
+        let fits = |other: &&Prepared| *other == item || other.equivalent(item, settings).is_some();
+        if let Some(group) = groups.iter_mut().find(|g| g.witnesses.iter().all(fits)) {
+            if !group.witnesses.contains(&item) {
+                group.witnesses.push(item);
             }
-            None => {
-                candidates.push(groups.len());
-                let first = Found {
-                    index: *index,
-                    rigid: Rigid::NONE,
-                    cuts: (0..item.features.len()).collect(),
-                };
-                groups.push((position, vec![first]));
-            }
+            group.members.push(position);
+        } else {
+            groups.push(Group {
+                witnesses: vec![item],
+                members: vec![position],
+            });
         }
     }
-    Ok(groups.into_iter().map(|(_, members)| members).collect())
+
+    // Twin frames and cut indices always refer to the lowest id, even if it
+    // was not the smallest blank. Do not compose approximate transformations.
+    let mut result = Vec::new();
+    for mut group in buckets.into_values().flatten() {
+        group.members.sort_unstable();
+        let mut members = group.members.iter().filter_map(|&i| prepared.get(i));
+        let Some((index, first)) = members.next() else {
+            continue;
+        };
+        let single = |index, item: &Prepared| Found {
+            index,
+            rigid: Rigid::NONE,
+            cuts: (0..item.features.len()).collect(),
+        };
+        let mut found = vec![single(*index, first)];
+        for (index, item) in members {
+            if let Some((rigid, cuts)) = first.equivalent(item, settings) {
+                found.push(Found {
+                    index: *index,
+                    rigid,
+                    cuts,
+                });
+            } else {
+                // A numerical boundary may admit the reverse turn only.
+                result.push(vec![single(*index, item)]);
+            }
+        }
+        result.push(found);
+    }
+    result.sort_by_key(|g| g.first().and_then(|f| parts.get(f.index)).map(|p| p.id));
+    Ok(result)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -203,7 +231,7 @@ struct BucketKey {
     counts: [usize; 4],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Feature {
     Plane {
         origin: DVec3,
@@ -228,13 +256,14 @@ enum Feature {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Blank {
     Poly { points: Vec<DVec3>, diameter: f64 },
     Cyl { a: DVec3, b: DVec3, radius: f64 },
     Body(SharedBrep),
 }
 
+#[derive(PartialEq)]
 struct Prepared {
     material: String,
     profile: String,
@@ -282,6 +311,30 @@ impl Prepared {
             blank,
             features,
         })
+    }
+
+    // Positive dimensions sort like their bit patterns. The ends of a
+    // through bore are interchangeable, as is the order of the holes.
+    fn size_key(&self) -> ([u64; 3], Vec<[u64; 7]>) {
+        let (_, w, h) = self.section.key();
+        let mut holes: Vec<_> = self
+            .features
+            .iter()
+            .filter_map(|f| {
+                let Feature::Cyl { a, b, radius } = f else {
+                    return None;
+                };
+                let mut ends = [
+                    a.to_array().map(f64::to_bits),
+                    b.to_array().map(f64::to_bits),
+                ];
+                ends.sort_unstable();
+                let [[x, y, z], [u, v, w]] = ends;
+                Some([radius.to_bits(), x, y, z, u, v, w])
+            })
+            .collect();
+        holes.sort_unstable();
+        ([self.length, w, h].map(f64::to_bits), holes)
     }
 
     fn bucket_key(&self, with_name: bool) -> BucketKey {
@@ -904,7 +957,9 @@ fn compatible(a: &Feature, b: &Feature, tol: f64, cos_tol: f64) -> bool {
                 radius: rb,
             },
         ) => {
-            (ra - rb).abs() <= tol
+            let axis = |a: DVec3, b: DVec3| (b - a).normalize_or_zero();
+            2. * (ra - rb).abs() <= tol * (1. + 1e-12)
+                && axis(*a0, *a1).dot(axis(*b0, *b1)).abs() >= cos_tol - 1e-14
                 && ((a0.distance(*b0) <= tol && a1.distance(*b1) <= tol)
                     || (a0.distance(*b1) <= tol && a1.distance(*b0) <= tol))
         }

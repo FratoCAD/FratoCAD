@@ -106,7 +106,13 @@ impl<'a> Line<'a> {
 
     /// The stretches that there is a beam for: it ends at the edge of the floor if it lies in it, and at the walls
     /// that it would run into. One that crosses a gap in the floor is not built there.
-    fn stretches(&self, area: &Area, outline: &[DVec2], walls: &[Range]) -> Vec<Range> {
+    fn stretches(
+        &self,
+        area: &Area,
+        outline: &[DVec2],
+        walls: &[Range],
+        notes: &mut Vec<Note>,
+    ) -> Vec<Range> {
         let whole = vec![[0.0, self.length]];
         if self.girder.place == GirderPlace::Under {
             let width = self.girder.section.width;
@@ -119,6 +125,7 @@ impl<'a> Line<'a> {
             if !parted.is_empty() {
                 return parted;
             }
+            notes.push(Note::NoGirderBearing(self.girder.id));
         }
         let mut stretches = whole;
         if self.girder.place == GirderPlace::Flush {
@@ -358,7 +365,7 @@ pub(crate) fn girders(
     place: &Place,
     holes: &[Hole],
     walls: &[Wall],
-    joists: &[(Range, Range)],
+    joists: &[Timber],
 ) -> Result<Girders> {
     let mut out = Girders::default();
     let mut laid: Vec<(Line, Vec<Range>)> = Vec::new();
@@ -370,7 +377,22 @@ pub(crate) fn girders(
         let under: Vec<Range> = carrying
             .filter_map(|wall| line.shadow(&wall.body()))
             .collect();
-        let stretches = line.stretches(area, &outline, &under);
+        let mut stretches = line.stretches(area, &outline, &under, &mut out.notes);
+        if girder.place == GirderPlace::Under
+            && !joists.is_empty()
+            && out.notes.last() != Some(&Note::NoGirderBearing(id))
+        {
+            let mut kept = stretches.clone();
+            kept.retain(|&piece| crate::bearing::carries(&line.body(piece, line.half), joists));
+            if kept.is_empty() {
+                // Older drawings keep their parts. The command that moves the edge
+                // or lays this girder deals with a line that has no bearing.
+                out.notes.push(Note::NoGirderBearing(id));
+            } else if kept.len() != stretches.len() {
+                out.notes.push(Note::ShortGirderBearing(id));
+                stretches = kept;
+            }
+        }
         if stretches.is_empty() {
             return Err(FloorError::GirderNowhere(id));
         }
@@ -418,8 +440,10 @@ pub(crate) fn girders(
         }
         let is_flush = girder.place == GirderPlace::Flush;
         let own = [line.from.y - line.half, line.from.y + line.half];
-        let hung = joists.iter().filter(|(_, y)| is_flush && overlap(*y, own));
-        let hung: Vec<Range> = hung.map(|(x, _)| x.map(|x| x - line.from.x)).collect();
+        let hung = joists
+            .iter()
+            .filter(|t| is_flush && !t.is_across && overlap(t.y(), own));
+        let hung: Vec<Range> = hung.map(|t| t.x.map(|x| x - line.from.x)).collect();
         lay(floor, place, &line, (&stretches, &under, &hung), &mut out)?;
         laid.push((line, stretches));
     }

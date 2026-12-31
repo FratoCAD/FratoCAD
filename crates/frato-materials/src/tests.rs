@@ -568,6 +568,25 @@ fn a_table_survives_the_file_in_both_languages() {
         ..sample()
     };
     assert_eq!(read(&to_csv(std::slice::from_ref(&odd), true)), [odd]);
+    // So can what separates cells here or in another program, with a formula behind it.
+    for (name, cell) in [
+        ("a,b", "\"a,b\""),
+        ("a;=1", "\"a;'=1\""),
+        ("a, '=1,-f(2)", "\"a, '=1,'-f(2)\""),
+        ("EG, +2,80 m;'-20", "\"EG, +2,80 m;'-20\""),
+        ("a,'=1", "\"a,''=1\""),
+        ("'\t'+1;;@", "\"'\t'+1;;'@\""),
+    ] {
+        let row = Material {
+            name: name.into(),
+            ..sample()
+        };
+        for german in [true, false] {
+            let file = to_csv(std::slice::from_ref(&row), german);
+            assert!(file.contains(&format!("\n{cell}")), "{file}");
+            assert_eq!(read(&file), std::slice::from_ref(&row));
+        }
+    }
 }
 
 fn read(text: &str) -> Vec<Material> {
@@ -777,6 +796,41 @@ fn an_own_row_goes_before_a_shipped_one_beside_it() {
                 "{name}"
             );
         }
+    }
+}
+
+#[test]
+fn a_grade_prices_other_names_of_its_product_only() {
+    let prices = read(
+        "Name,Density,Price,Unit\r\nC24,420,500,m3\r\nGL28h,460,500,m3\r\nGL24h,420,500,m3\r\n",
+    );
+    let drawing = Materials::new(&prices, &[]);
+    let imported = Materials::with_folder(&[], &[], &prices);
+    let profile = Materials::new(
+        &[
+            Material::bare("KVH C24", 480.0),
+            Material::bare("Special C24", 480.0),
+        ],
+        &prices,
+    );
+    // One 100 x 200 x 1000 mm beam: 0.02 m3 * 500 = 10.
+    for (table, name, cost) in [
+        (&drawing, "Solid structural timber C24", Some(10.0)),
+        (&imported, "Fichte C24", Some(10.0)),
+        (&imported, "Spruce C24", Some(10.0)),
+        (&imported, "Konstruktionsvollholz C24", Some(10.0)),
+        (&imported, "Solid structural timber C24", Some(10.0)),
+        (&imported, "Brettschichtholz GL28h", Some(10.0)),
+        (&imported, "BSH GL28h", Some(10.0)),
+        (&imported, "Brettschichtholz GL24h", Some(10.0)),
+        (&imported, "Glulam GL24h", Some(10.0)),
+        (&profile, "KVH C24", Some(10.0)),
+        (&drawing, "Laminated solid timber C24", None),
+        (&imported, "Balkenschichtholz C24", None),
+        (&imported, "Balkenschichtholz", None),
+        (&profile, "Special C24", None),
+    ] {
+        assert_eq!(table.price(name).map(|p| p.amount * 0.02), cost, "{name}");
     }
 }
 

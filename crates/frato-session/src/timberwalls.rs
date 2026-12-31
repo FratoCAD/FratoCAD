@@ -35,7 +35,7 @@ use crate::walls::{
 };
 
 const HEIGHT: f64 = 2500.0;
-/// How far a point may lie from the outer face and still mean it, in mm.
+/// How far a point may lie from the wall in plan and still mean it, in mm.
 const NEAR: f64 = 1_000.0;
 
 pub(crate) static MODULE: Module = Module {
@@ -448,22 +448,62 @@ fn one_of_two(name: &str, en: &str, de: &str) -> CommandError {
     )
 }
 
+/// Compare with the drawn ends, not the order used to build a right-hand wall.
+fn retraced(wall: &TimberwallPlan, line: &[DVec2]) -> bool {
+    let ([a, .., b], [c, .., d]) = (wall.points.as_slice(), line) else {
+        return false;
+    };
+    let (a, b) = if wall.backward { (b, a) } else { (a, b) };
+    c.distance_squared(*b) < c.distance_squared(*a)
+        && d.distance_squared(*a) < d.distance_squared(*b)
+}
+
 /// The line, if one is given, and the side of it on which the wall lies.
 fn set_line(wall: &mut TimberwallPlan, args: &Args) -> Result<(), CommandError> {
     let right = args.choice("inside").map(|inside| inside == "right");
-    let closed = args.flag("closed");
+    let mut closed = args.flag("closed");
     if let Some(points) = args.points("points") {
         let points: Vec<DVec2> = points.iter().map(|point| point.truncate()).collect();
-        let (line, closed) =
-            line_of(&points, closed.unwrap_or(false)).map_err(CommandError::Refused)?;
-        wall.points = match right.filter(|_| !closed) {
-            Some(true) => line.iter().rev().copied().collect(),
-            Some(false) => line.clone(),
-            None => turned_in(line.clone(), closed),
+        let (mut line, ring) =
+            line_of(&points, closed.unwrap_or(wall.closed)).map_err(CommandError::Refused)?;
+        let back = retraced(wall, &line);
+        if wall.backward && !wall.closed && !ring && !back && line.len() != wall.points.len() {
+            // New legs at the drawn end precede the old legs in the built order.
+            let shift = line.len() as i32 - wall.points.len() as i32;
+            let moved = |side: u32| side.saturating_add_signed(shift);
+            for gap in &mut wall.openings {
+                gap.side = moved(gap.side);
+            }
+            wall.posts = std::mem::take(&mut wall.posts)
+                .into_iter()
+                .map(|(side, posts)| (moved(side), posts))
+                .collect();
+            let shift_spots = |spots: &mut Vec<Spot>| {
+                for spot in spots {
+                    spot.side = moved(spot.side);
+                }
+            };
+            if let Braces::At(spots) = &mut wall.braces {
+                shift_spots(spots);
+            }
+            if let Crosses::At(spots) = &mut wall.crosses {
+                shift_spots(spots);
+            }
+        }
+        wall.backward = if !wall.points.is_empty() && (!ring || back) {
+            wall.backward ^ back
+        } else {
+            right
+                .filter(|_| !ring)
+                .unwrap_or_else(|| turned_in(line.clone(), ring) != line)
         };
-        wall.backward = wall.points != line;
-        wall.closed = closed;
-    } else if let Some(closed) = closed.filter(|closed| *closed != wall.closed) {
+        if wall.backward {
+            line.reverse();
+        }
+        wall.points = line;
+        closed = Some(ring);
+    }
+    if let Some(closed) = closed.filter(|closed| *closed != wall.closed) {
         let (line, _) = line_of(&wall.points, closed).map_err(CommandError::Refused)?;
         if closed && turned_in(line.clone(), true) != line {
             wall.turned_over().map_err(CommandError::Refused)?;
@@ -687,6 +727,35 @@ fn answer(walls: &[&TimberwallPlan]) -> Result<Value, CommandError> {
     })
 }
 
+fn beyond(value: f64, end: f64) -> f64 {
+    (-value).max(value - end).max(0.0)
+}
+
+/// Distance to the wall in plan, its nearest side and the station from that side's left end.
+fn face_at(wall: &TimberwallPlan, at: DVec2) -> Result<(f64, u32, f64), CommandError> {
+    let sides = wall.sides().map_err(CommandError::Refused)?;
+    let near = sides.iter().map(|side| {
+        let way = at - side.origin;
+        let x = way.dot(side.along) - side.lead;
+        let y = way.dot(side.along.perp());
+        let beside = beyond(x, wall.length_of(side));
+        (
+            beside.hypot(beyond(y, wall.rules.thickness)),
+            side.number,
+            x,
+        )
+    });
+    near.min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|(far, _, _)| *far <= NEAR)
+        .ok_or_else(|| {
+            bad(
+                "at",
+                "there is no timber-framed wall at this place",
+                "An dieser Stelle ist keine Fachwerkwand",
+            )
+        })
+}
+
 /// The place of an opening that the parameters name: the side and the distance to its near edge.
 fn place(
     wall: &TimberwallPlan,
@@ -706,24 +775,7 @@ fn place(
             let (en, de) = ("a point or the distance", "Punkt oder Abstand");
             return Err(one_of_two("at", en, de));
         }
-        let sides = wall.sides().map_err(CommandError::Refused)?;
-        let at = args.point_at("at", wall.base).unwrap_or(at).truncate();
-        let near = sides.iter().map(|side| {
-            let way = at - side.origin;
-            let (x, y) = (way.dot(side.along), way.dot(side.along.perp()));
-            let beside = (side.lead - x)
-                .max(x - side.lead - wall.length_of(side))
-                .max(0.0);
-            (beside.hypot(y), side.number, x - side.lead)
-        });
-        let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
-        let (_, side, x) = near.filter(|(far, _, _)| *far <= NEAR).ok_or_else(|| {
-            bad(
-                "at",
-                "there is no timber-framed wall at this place",
-                "An dieser Stelle ist keine Fachwerkwand",
-            )
-        })?;
+        let (_, side, x) = face_at(wall, at.truncate())?;
         return Ok((side, near_edge(args, (x * 1000.0).round() / 1000.0, width)));
     }
     let side = match (args.given("side"), old) {
@@ -988,10 +1040,15 @@ impl Session {
         let pointed = args.vector("at").filter(|_| !args.given("timberwall"));
         let pointed = pointed.and_then(|_| {
             let plans = self.history.state().constructions.plans();
-            let trial = |wall: &TimberwallPlan| place(wall, args, None, 0.0).is_ok();
             timberwalls_of(&plans)
-                .find(|wall| trial(wall))
-                .map(|wall| wall.number)
+                .filter_map(|wall| {
+                    let at = args.point_at("at", wall.base)?;
+                    let (distance, _, _) = face_at(wall, at.truncate()).ok()?;
+                    let vertical = beyond(at.z - wall.base, wall.height);
+                    Some((distance.hypot(vertical), wall.number))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, number)| number)
         });
         let meant = match pointed {
             Some(number) => BTreeSet::from([number]),

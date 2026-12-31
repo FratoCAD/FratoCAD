@@ -355,6 +355,29 @@ fn beams_are_divided_among_the_bars_in_stock() {
 }
 
 #[test]
+fn order_numbers_compare_bought_lengths() {
+    let (mut s, _) = Fake::session();
+    // Two sizes: 1000 and 1000 + 200, the latter also drawn directly.
+    let mut ids = Vec::new();
+    for (y, length) in [(0.0, 1000.0), (300.0, 1000.0), (600.0, 1200.0)] {
+        ids.push(beam(&mut s, [0.0, y, 0.0], [length, y, 0.0], 100.0, 200.0));
+    }
+    run(
+        &mut s,
+        "name.oversize",
+        json!({"elements":[ids[1]],"add_length":200}),
+    );
+    run(&mut s, "list.number", json!({"purpose":"order"}));
+    let numbers: Vec<_> = s
+        .elements()
+        .into_iter()
+        .map(|e| e.order_number.unwrap())
+        .collect();
+    assert_ne!(numbers[0], numbers[1]);
+    assert_eq!(numbers[1], numbers[2]);
+}
+
+#[test]
 fn left_and_right_hand_parts_share_the_order_number_but_not_the_production_number() {
     let dir = tempfile::tempdir().unwrap();
     let (mut session, _) = Fake::session();
@@ -546,6 +569,9 @@ fn a_list_has_what_a_saved_view_shows_or_what_is_visible_or_chosen() {
         json!({"path": path, "view": "nowhere"}),
         json!({"path": path, "view": "Studs", "layout": "rooms"}),
         json!({"path": path, "view": "Studs", "layout": "loads"}),
+        json!({"path": path, "group": "Studs", "layout": "rooms"}),
+        json!({"path": path, "group": "Studs", "layout": "loads"}),
+        json!({"path": path, "storey": "Attic", "layout": "loads"}),
         json!({"path": path, "parts": "visible", "layout": "rooms"}),
         json!({"path": path, "parts": "selected"}),
     ] {

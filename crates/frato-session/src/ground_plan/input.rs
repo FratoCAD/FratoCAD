@@ -805,6 +805,9 @@ impl Session {
         // Even an unnamed post belongs to the storey whose cut crosses it.
         // Look in the survey for ink and omissions; is_built below still tests
         // the projected model for the ordinary linework and floor openings.
+        // The alteration plan also shows the demolished ends, unlike the model used for dimensions.
+        let shown = if ask.stage.is_change() { original } else { doc };
+        let mut above = Vec::new();
         let passing = original.model.elements().filter_map(|(id, element)| {
             let is_cut = |bounds: &Aabb| {
                 let at = bounds.centre().truncate();
@@ -813,8 +816,23 @@ impl Session {
                     && (levels.iter().any(|own| own.holds(lie, at, AT_WALL))
                         || closed.roof.contains(at))
             };
-            let is_loose = !owners.contains_key(&id);
-            let bounds = element.bounds().filter(|_| is_loose)?;
+            if owners.contains_key(&id) {
+                return None;
+            }
+            let bounds = element.bounds()?;
+            let at = bounds.centre().truncate();
+            if ask.beams
+                && !for_permit
+                && bounds.min.z >= level
+                && element.frame.x().z.abs() < 1e-6
+                && matches!(element.kind, frato_timber::Kind::Beam { .. })
+                && shown.is_built(id, &bought)
+                && levels
+                    .iter()
+                    .any(|own| bounds.min.z <= own.top + AT_FLOOR && own.holds(lie, at, AROUND))
+            {
+                above.push((id, at, bounds.min.z));
+            }
             is_cut(&bounds).then_some((id, bounds))
         });
         let passing: Vec<(ElementId, Aabb)> = passing.collect();
@@ -897,6 +915,14 @@ impl Session {
         });
         let mut beams = Vec::new();
         for (c, floor) in floors.filter(|_| ask.beams) {
+            // A beam on the next storey can still be within the margin above the wall.
+            if !above.is_empty() {
+                let area = Areas::of([floor.corners.as_slice()]);
+                above.retain(|(_, at, low)| {
+                    let bottom = floor.height_at(Surface::Bottom, *at);
+                    !(level..*low).contains(&bottom) || !area.contains(*at)
+                });
+            }
             let bottom = floor.lowest(Surface::Bottom);
             let under: Vec<(&Level, f64)> = levels
                 .iter()
@@ -1055,6 +1081,15 @@ impl Session {
         }
 
         let mut notes = std::mem::take(&mut ink.notes);
+        if !above.is_empty() {
+            let count = above.len();
+            let ids: Vec<_> = above.iter().map(|(id, ..)| *id).collect();
+            let names = crate::fit::names(&original.model, &ids);
+            notes.push(Message::new(
+                format!("Loose beams above the cut are not drawn because they are not part of a floor ({count}): {names}."),
+                format!("Frei gezeichnete Balken über dem Schnitt fehlen, weil sie zu keiner Decke gehören ({count}): {names}."),
+            ));
+        }
         notes.extend(windows_above_cut(&openings, ask.cut, !timber.is_empty()));
         // What the texts belong to: the walls and their openings.
         let mut wall_bodies: HashMap<u32, usize> = HashMap::new();

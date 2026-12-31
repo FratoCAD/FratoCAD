@@ -155,6 +155,21 @@ fn a_dormer_is_measured_changed_and_removed() {
     let oak = called(&s, "Gaubensparren").into_iter();
     assert_eq!(oak.filter(|e| e.material == "D30").count(), 1);
 
+    // At 45 degrees the same 1400 * sqrt(2) along either slope is 1400 in plan
+    // from the eaves at y = 8500 and -500. The centre of the slope is elsewhere.
+    for (side, y) in [(3, 7100.), (1, 900.)] {
+        run(
+            &mut s,
+            "roof.dormer",
+            json!({"dormer":1, "side":side, "position":3800}),
+        );
+        close(
+            &dormers(&s)[0]["place"][1],
+            y,
+            "same distance from the eaves",
+        );
+    }
+
     // A second one at the other side, and the roof changes under both.
     let second = json!({"side": 3, "width": 1200, "window": false, "double": false});
     let outcome = run(&mut s, "roof.dormer", second);
@@ -276,6 +291,39 @@ fn a_dormer_is_measured_changed_and_removed() {
     // Too low for a window nobody asked for.
     let outcome = run(&mut s, "roof.dormer", json!({"side": 1, "height": 600}));
     assert!(says(&outcome, "kein Platz für ein Fenster"), "{outcome:?}");
+}
+
+/// Raising side 3 by 4000 puts the ridge at (8000 + 4000) / 2 = 6000.
+/// Its slope is only 2000 * sqrt(2) = 2828 mm long. At 5000 the front
+/// would be back on side 1, where the whole dormer would fit.
+#[test]
+fn the_dormer_must_stay_on_the_requested_slope() {
+    let (mut s, _) = Fake::session();
+    let outline = [[0, 0, 0], [10000, 0, 0], [10000, 8000, 0], [0, 8000, 0]];
+    run(
+        &mut s,
+        "roof.create",
+        json!({"outline":outline,"height":2500,"pitch":FRAC_PI_4,"shape":"gable","overhang":0,"verge":300}),
+    );
+    run(&mut s, "roof.edit", json!({"side":3,"height":6500}));
+    run(
+        &mut s,
+        "roof.dormer",
+        json!({"side":1,"position":3000,"up":5000,"width":1500,"height":900,"pitch":15_f64.to_radians()}),
+    );
+    let before = (drawn(&s), s.constructions());
+    for (params, kept) in [
+        (json!({"dormer":1,"side":3}), true),
+        (json!({"dormer":1,"side":3,"up":5000}), false),
+    ] {
+        let error = run_err(&mut s, "roof.dormer", params).to_string();
+        assert!(
+            error.contains("side 3") && error.contains("2828"),
+            "{error}"
+        );
+        assert_eq!(error.contains("kept"), kept, "{error}");
+        assert_eq!((drawn(&s), s.constructions()), before);
+    }
 }
 
 /// The rafters of the dormer above on the real kernel, 80 by 160: 165.644 high in a plumb cut. Their underside
@@ -422,8 +470,8 @@ fn windows_in_roofs_are_in_the_list_for_the_joiner() {
     let text = std::fs::read_to_string(path).unwrap();
     let lines: Vec<&str> = text.lines().skip(1).collect();
     let expected = [
-        "Dach 1, Gaube 1;1;Gaubenfenster;;;;;;;;;1920;720;Maß der Öffnung, Rahmenmaß mit dem Tischler abstimmen",
-        "\"Dach 1, Fenster 1; Dach 1, Fenster 2\";2;Dachfenster;;;;;;;;;780;1180;Öffnung in der Dachfläche, Höhe in der Schräge, Neigung 45°",
+        "\"Dach 1, Gaube 1\";1;Gaubenfenster;;;;;;;;;1920;720;\"Maß der Öffnung, Rahmenmaß mit dem Tischler abstimmen\"",
+        "\"Dach 1, Fenster 1; Dach 1, Fenster 2\";2;Dachfenster;;;;;;;;;780;1180;\"Öffnung in der Dachfläche, Höhe in der Schräge, Neigung 45°\"",
         "Σ;3;;;;;;;;;;;;",
     ];
     assert_eq!(lines, expected);

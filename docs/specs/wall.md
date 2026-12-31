@@ -299,6 +299,15 @@ put at another height. The changed wall itself has the ends that it was given, w
 in the same direction and with both ends equally far aside, it ends at its slanting corners where the neighbours meet it now. So the front
 of a bay that goes further out gets shorter, and the answer says so. How long it is given does not count.
 
+After `modify.move` of a whole wall, check both the ends moved and the ends left behind at that wall.
+Compare each end with the nearest wall face on its storey before and after the move, even across a step
+where the wall number changes. Report each gap beyond 5 mm that grows by at least 1 mm, even if both
+ends come free and the room check can no longer identify the partition. Ignore existing passages (600 mm
+or more). Name the end even when no distance is available. Otherwise give both walls and the shortest distance
+between the built faces. Point to `wall.edit` for setting that end on the other wall and remind the reader
+to check the foot and top against floor and ceiling. At a skew wall the distance is not necessarily the
+length to add. The note does not change the fit.
+
 An end that is drawn back but still lies in the wall beside it belongs to the corner: that wall goes along if this one goes aside.
 Drawn back further it has left the corner. The other wall stays where it is, and the answer names the two if they do not touch any more. It names them too, and
 the one that stayed behind, if they still touch but the end of neither lies on the line of the other, so that a corner has become a tee.

@@ -210,8 +210,8 @@ static SPECS: &[CommandSpec] = &[
         t("list", "liste"),
         t("Export list", "Liste ausgeben"),
         t(
-            "Writes a list as a table: for Excel if the file name ends in .xlsx, to print if it ends in .pdf, else as CSV.",
-            "Schreibt eine Liste als Tabelle: für Excel, wenn der Dateiname auf .xlsx endet, zum Drucken bei .pdf, sonst als CSV.",
+            "Writes a list as a table. The file name ends in .csv, in .xlsx for Excel or in .pdf to print.",
+            "Schreibt eine Liste als Tabelle. Der Dateiname endet auf .csv, für Excel auf .xlsx oder zum Drucken auf .pdf.",
         ),
         CommandGroup::List,
         None,
@@ -801,6 +801,28 @@ fn in_groups(layout: &mut ListLayout, own: &[ColumnField], group: ColumnField) {
     layout.columns.truncate(MOST_COLUMNS);
 }
 
+fn check_scope(
+    layout: &str,
+    group: Option<&str>,
+    storey: Option<&str>,
+) -> Result<(), CommandError> {
+    if matches!(layout, ROOM_LIST | LOAD_LIST) && group.is_some_and(|s| !s.trim().is_empty()) {
+        return Err(bad(
+            "group",
+            "rooms and loads cannot be listed by part group",
+            "Räume und Ladungen lassen sich nicht nach Bauteilgruppe filtern",
+        ));
+    }
+    if layout == LOAD_LIST && storey.is_some_and(|s| !s.trim().is_empty()) {
+        return Err(bad(
+            "storey",
+            "a load can span several storeys; list the whole load plan",
+            "Eine Ladung kann mehrere Geschosse umfassen. Gib den ganzen Verladeplan aus",
+        ));
+    }
+    Ok(())
+}
+
 impl Session {
     fn list_export(&mut self, args: &Args) -> Result<Outcome, CommandError> {
         let path = PathBuf::from(need(args.text("path"), "path")?);
@@ -830,6 +852,9 @@ impl Session {
             ));
         }
         let is_of_none = own.is_none() && matches!(wanted, ROOM_LIST | LOAD_LIST);
+        if is_of_none {
+            check_scope(wanted, args.text("group"), args.text("storey"))?;
+        }
         let is_of_drawings = own.is_none() && wanted == DRAWING_LIST;
         let among = among(args);
         let narrowed = (among != Among::All).then_some("parts");
@@ -1934,6 +1959,7 @@ impl Session {
         id: &str,
         only: PartFilter<'_>,
     ) -> Result<ListView, CommandError> {
+        check_scope(id, only.group, only.storey)?;
         // The rooms look for their storey themselves: an attic without walls has no parts.
         let named = only.storey.filter(|_| id != ROOM_LIST);
         let storey = self.parts_meant(only.among, named, only.view)?;
@@ -2158,7 +2184,7 @@ impl Session {
         args.language().unwrap_or(self.csv.language)
     }
 
-    /// As an Excel file or on pages to print if the name says so, else as CSV.
+    /// As the name ends: .xlsx, .pdf or .csv. `check_ending` has refused every other name.
     pub(crate) fn write_list(
         &self,
         path: &Path,
@@ -2285,6 +2311,7 @@ impl Session {
         } else {
             HashMap::new()
         };
+        let order_rules = (purpose == ORDER).then(|| doc.names.oversize_rules());
         let mut inputs = Vec::new();
         for planned in &plan.parts {
             let Some(element) = doc.model.element(planned.id) else {
@@ -2314,33 +2341,7 @@ impl Session {
             let a = &element.attributes;
             let finished = finished.get(&planned.id).copied();
             let length = finished.unwrap_or_else(|| part.gross_length());
-            // The same timber lying or standing is one to buy.
-            let section = match section {
-                ListSection::Rect { width, height } if purpose == ORDER => ListSection::Rect {
-                    width: width.min(height),
-                    height: width.max(height),
-                },
-                as_drawn => as_drawn,
-            };
-            // The order number looks at the size to buy only: a plain block of the list size, no
-            // cuts, so that left and right hand parts are one.
-            let (blank, cuts) = if purpose == ORDER {
-                let (width, height) = match section {
-                    ListSection::Rect { width, height } => (width, height),
-                    ListSection::Round { diameter } => (diameter, diameter),
-                    ListSection::Panel { thickness, width } => (width, thickness),
-                };
-                match Shape::block(Frame::WORLD, DVec3::new(length, width, height)) {
-                    Ok(block) => (block, Vec::new()),
-                    Err(_) => continue,
-                }
-            } else {
-                (
-                    part.blank.clone(),
-                    part.cuts.iter().map(|c| c.cut.clone()).collect(),
-                )
-            };
-            inputs.push(PartInput {
+            let mut input = PartInput {
                 id: planned.id.0,
                 name: a.name.clone(),
                 group: a.group.clone(),
@@ -2350,15 +2351,47 @@ impl Session {
                 section,
                 profile: element.profile().map(|p| p.to_string()).unwrap_or_default(),
                 length,
-                blank,
-                cuts,
+                blank: part.blank.clone(),
+                cuts: Vec::new(),
                 net_volume: if volumes && purpose != ORDER {
                     measured.get(&planned.id).copied()
                 } else {
                     None
                 },
                 part_number: doc.number(purpose, planned.id),
-            });
+            };
+            if let Some(rules) = &order_rules {
+                // Apply the rule to the drawn sides before turning the stock on its side.
+                // Both the comparison and its plain block must describe the bought size.
+                let size = rules.order_size(&input);
+                input.length = size.length;
+                let (width, height) = match &mut input.section {
+                    ListSection::Rect { width, height } => {
+                        let w = size.width.unwrap_or(*width);
+                        let h = size.height.unwrap_or(*height);
+                        *width = w.min(h);
+                        *height = w.max(h);
+                        (*width, *height)
+                    }
+                    ListSection::Round { diameter } => {
+                        *diameter = size.width.unwrap_or(*diameter);
+                        (*diameter, *diameter)
+                    }
+                    ListSection::Panel { thickness, width } => {
+                        *width = size.width.unwrap_or(*width);
+                        *thickness = size.height.unwrap_or(*thickness);
+                        (*width, *thickness)
+                    }
+                };
+                let Ok(block) = Shape::block(Frame::WORLD, DVec3::new(size.length, width, height))
+                else {
+                    continue;
+                };
+                input.blank = block;
+            } else {
+                input.cuts = part.cuts.iter().map(|c| c.cut.clone()).collect();
+            }
+            inputs.push(input);
         }
         Ok(inputs)
     }

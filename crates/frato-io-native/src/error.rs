@@ -101,6 +101,18 @@ impl Error {
         Self::new(ErrorKind::LimitExceeded, Message::new(en, de))
     }
 
+    /// A limit of reading that is met when writing: says that nothing was written, and why.
+    pub(crate) fn not_saved(self) -> Self {
+        if self.kind != ErrorKind::LimitExceeded {
+            return self;
+        }
+        let Message { en, de, .. } = self.message;
+        Self::limit(
+            format!("Not saved, because the file could not be opened again. {en}"),
+            format!("Nicht gespeichert, weil sich die Datei nicht wieder öffnen ließe. {de}"),
+        )
+    }
+
     pub(crate) fn name(name: &str, reason_en: &str, reason_de: &str) -> Self {
         let shown = shorten(name);
         Self::new(

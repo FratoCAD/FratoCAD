@@ -194,6 +194,10 @@ fn joints_that_need_a_timber_go_with_a_note_and_what_cannot_become_one_is_refuse
         assert_eq!(fingerprint(&session), before);
     }
     let notes = convert(&mut session, post, "panel");
+    assert!(
+        !notes.iter().any(|n| n.starts_with("Work by hand is gone")),
+        "{notes:?}"
+    );
     let gone = format!("Joint #{tenon} went");
     assert!(notes.iter().any(|note| note.contains(&gone)), "{notes:?}");
     assert!(session.joints().is_empty());

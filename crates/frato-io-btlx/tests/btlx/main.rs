@@ -1752,6 +1752,61 @@ fn equal_parts_share_one_entry_and_names_are_escaped() {
     assert_eq!(named, [("3", 3), ("3", 3)]);
 }
 
+#[test]
+fn each_hole_names_its_own_joint_on_every_equal_piece() {
+    let mut model = Model::new();
+    let [a, b] = [0., 300.].map(|y| {
+        let f = Frame::WORLD.moved(DVec3::Y * y).unwrap();
+        beam(&mut model, f, 100., 200., 1000.)
+    });
+    let at = Placement {
+        start: v([250., 50., 200.]),
+        direction: DVec3::NEG_Z,
+        reach: None,
+        along: Some(DVec3::X),
+        across: None,
+        count: 2,
+        spacing: Some(400.),
+        rows: 1,
+        row_spacing: None,
+        slot: None,
+    };
+    let parts = FastenerParts::new(FastenerKind::Bore, 12.);
+    let row = fastener::place(&model, &parts, &at, None).unwrap();
+    model
+        .add_joint(JointParams::Fastener(Box::new(row)))
+        .unwrap();
+    // Row at 250 and 250+400 on a, drilled in reverse order on b.
+    // The cross bore at 500 goes through both pieces in one pass.
+    for (elements, origin, direction) in [
+        (vec![b], [650., 350., 200.], DVec3::NEG_Z),
+        (vec![b], [250., 350., 200.], DVec3::NEG_Z),
+        (vec![a, b], [500., 0., 100.], DVec3::Y),
+    ] {
+        let hole = Drilling {
+            elements,
+            origin: v(origin),
+            direction,
+            diameter: 12.,
+            depth: None,
+            anchor: None,
+        };
+        model.add_joint(JointParams::Drilling(hole)).unwrap();
+    }
+    let exported = export(&model);
+    let part = exported.root.kid("Project").kid("Parts").kid("Part");
+    let holes = part.kid("Processings").all("Drilling").map(|d| {
+        let ids = d.kid("UserAttributes").kid("UserAttribute").a("Value");
+        (d.f("StartX"), d.f("Diameter"), ids)
+    });
+    let expected = [
+        (250., 12., "J1,J3"),
+        (650., 12., "J1,J2"),
+        (500., 12., "J4,J4"),
+    ];
+    assert_eq!(holes.collect::<Vec<_>>(), expected);
+}
+
 fn nail_row(kind: NailKind, from: [f64; 3], to: [f64; 3], count: u32) -> NailRow {
     NailRow {
         kind,

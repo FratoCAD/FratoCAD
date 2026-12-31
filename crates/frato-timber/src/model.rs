@@ -615,6 +615,18 @@ impl Model {
         Ok(id)
     }
 
+    /// Like the reader, but without repairing a stop first. Includes further
+    /// pieces, even on a disabled joint. Does not solve the joint.
+    pub fn check_joint_record(&self, joint: &Joint) -> Result<()> {
+        joint.validate()?;
+        for id in joint.elements() {
+            if !self.elements.contains_key(&id) {
+                return Err(ModelError::UnknownElement(id));
+            }
+        }
+        Ok(())
+    }
+
     fn check_joint(&self, params: &JointParams) -> Result<()> {
         params.validate()?;
         match params

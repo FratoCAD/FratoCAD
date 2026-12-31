@@ -375,23 +375,30 @@ fn bad_names_cannot_be_written() {
 }
 
 #[test]
-fn zip_bomb_is_refused_by_ratio() {
-    let zeros = vec![0u8; 64 << 20];
-    let bytes = zip_of(&[
-        (
-            "model.json",
-            &model(
-                1,
-                "\"name\":\"x\",\"elements\":[],\"joints\":[],\"values\":[]",
-            ),
-        ),
-        ("bodies/bomb.bin", &zeros),
-    ]);
-    assert!(bytes.len() < 1 << 20);
-    assert_eq!(
-        kind(format().from_bytes::<Doc>(&bytes)),
-        ErrorKind::LimitExceeded
+fn the_ratio_counts_for_all_entries_together() {
+    let model = model(
+        1,
+        "\"name\":\"x\",\"elements\":[],\"joints\":[],\"values\":[]",
     );
+    // Zeros shrink to about a thousandth. Up to 32 MiB in all they are taken, however many entries hold them.
+    for (sizes, opens) in [
+        (&[64][..], false),
+        (&[16, 15][..], true),
+        (&[16, 16, 16][..], false),
+    ] {
+        let zeros = vec![0u8; 64 << 20];
+        let names: Vec<String> = (0..sizes.len()).map(|n| format!("bodies/{n}")).collect();
+        let bodies = names.iter().zip(sizes);
+        let bodies = bodies.map(|(name, mib)| (name.as_str(), &zeros[..mib << 20]));
+        let entries: Vec<_> = std::iter::once(("model.json", &model[..]))
+            .chain(bodies)
+            .collect();
+        let read = format().from_bytes::<Doc>(&zip_of(&entries));
+        assert_eq!(read.is_ok(), opens, "{sizes:?}");
+        if !opens {
+            assert_eq!(kind(read), ErrorKind::LimitExceeded, "{sizes:?}");
+        }
+    }
 }
 
 #[test]
@@ -416,6 +423,68 @@ fn size_count_and_unpacked_limits() {
     let small = limits(|l| l.max_unpacked_bytes = 50);
     assert_eq!(
         kind(small.from_bytes::<Doc>(&bytes)),
+        ErrorKind::LimitExceeded
+    );
+    let short = limits(|l| l.max_model_bytes = 10);
+    assert_eq!(
+        kind(short.from_bytes::<Doc>(&bytes)),
+        ErrorKind::LimitExceeded
+    );
+}
+
+/// `model.json` may be larger than what is free if the archive is large as well.
+#[test]
+fn the_size_of_a_model_is_limited_by_the_length_of_its_archive() {
+    let limited = Format::new(&[]).with_limits(Limits {
+        free_model_bytes: 10_000,
+        max_model_ratio: 5,
+        max_model_bytes: 40_000,
+        ..Limits::default()
+    });
+    let mut rng = Rng(7);
+    let mut mixed = |n: usize| -> String {
+        (0..n)
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    // The text, whether it fits into an archive and into a folder.
+    let cases = [
+        ("a".repeat(8_000), true, true),
+        ("a".repeat(20_000), false, true),
+        (mixed(20_000), true, true),
+        (mixed(50_000), false, false),
+    ];
+    for (row, (text, in_archive, in_folder)) in cases.into_iter().enumerate() {
+        let mut document = sample();
+        document.name = text;
+        let package = Package::new(document);
+        let bytes = format().to_bytes(&package).unwrap();
+        assert_eq!(limited.to_bytes(&package).is_ok(), in_archive, "{row}");
+        let read = limited.from_bytes::<Doc>(&bytes);
+        assert_eq!(read.is_ok(), in_archive, "{row}");
+        if !in_archive {
+            assert_eq!(kind(read), ErrorKind::LimitExceeded, "{row}");
+        }
+        let root = folder.path().join(row.to_string());
+        assert_eq!(
+            limited.save_folder(&root, &package).is_ok(),
+            in_folder,
+            "{row}"
+        );
+        format().save_folder(&root, &package).unwrap();
+        assert_eq!(
+            limited.load_folder::<Doc>(&root).is_ok(),
+            in_folder,
+            "{row}"
+        );
+    }
+    // What the directory claims is refused before anything is unpacked: else it were damaged.
+    let mut bytes = small_zip(&[]);
+    let entry = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    bytes[entry + 24..entry + 28].copy_from_slice(&20_000_u32.to_le_bytes());
+    assert_eq!(
+        kind(limited.from_bytes::<Doc>(&bytes)),
         ErrorKind::LimitExceeded
     );
 }
@@ -664,14 +733,25 @@ fn a_file_that_could_not_be_opened_again_is_not_written() {
     let path = folder.path().join("model.frato");
     format().save(&path, &package()).unwrap();
     let before = fs::read(&path).unwrap();
-    let limits = Limits {
+    let all = Limits {
         max_unpacked_bytes: 100,
         ..Limits::default()
     };
-    let error = Format::new(&[])
-        .with_limits(limits)
-        .save(&path, &package())
-        .unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::LimitExceeded);
-    assert_eq!(fs::read(&path).unwrap(), before);
+    let model = Limits {
+        max_model_bytes: 100,
+        ..Limits::default()
+    };
+    for limits in [all, model] {
+        let small = Format::new(&[]).with_limits(limits);
+        let root = folder.path().join("unpacked");
+        for error in [
+            small.save(&path, &package()).unwrap_err(),
+            small.save_folder(&root, &package()).unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+            assert!(error.message().en.starts_with("Not saved"), "{error:?}");
+        }
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(!root.exists());
+    }
 }

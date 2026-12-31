@@ -174,6 +174,11 @@ pub enum IssueKind {
     )]
     FastenerNotFlat { needed: f64 },
     #[error(
+        "the countersink is too narrow for the corners of the head or nut; use a diameter of {:.0} mm or more",
+        at_least(*.needed)
+    )]
+    SinkTooNarrow { needed: f64 },
+    #[error(
         "the slotted hole reaches from side to side of {0} and saws it in two; make it shorter"
     )]
     SlotSaws(ElementId),
@@ -285,7 +290,7 @@ impl IssueKind {
     pub fn is_about_size(&self) -> bool {
         matches!(
             self,
-            Self::PlateTooSmall { .. } | Self::ThreadTooShort { .. }
+            Self::PlateTooSmall { .. } | Self::ThreadTooShort { .. } | Self::SinkTooNarrow { .. }
         )
     }
 }

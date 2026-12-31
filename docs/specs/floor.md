@@ -76,7 +76,9 @@ where its wall goes; the outline does not do that (section 5).
 - A wall **carries** the floor if its studs end at the underside of the joists or up to 50 below: a strip or a shim
   may lie between. A floor between walls hangs on those beside it. A wall **stands on** the floor if it begins between
   the top of the joists and 50 above the uppermost layer.
-- Its line runs to the outer face of the studs of the wall it ends at.
+- Its line runs to the outer face of the studs of the wall it ends at. The strip of studs must reach the
+  floor in plan (1 mm allowance). A wall beyond the end or in a recess does not set the feet of the posts. Where a floor
+  hangs between walls it may meet their lining instead.
 - A floor that finds no wall at all keeps those it knew. So a floor that is copied by itself is like the first one.
 - When walls change and a floor gets more or fewer parts by that, the answer says how many.
 - With `split` the answer names every wall across the joists that would divide them if it did not end more than 50 below their underside, and by how
@@ -123,7 +125,12 @@ section (160 x 280 unless given, or as high as the joists), its place and its po
   square to them and is at least as high; drawn askew by up to 3 degrees it is laid square. What is higher reaches below the joists. One
   that is as high as the joists stays so when they get higher or lower.
 - **Its ends.** The command that changes a floor cuts its girders at the edge. If more than 1 mm of an end that was given goes, a note says so. No
-  girder is built over a gap between two parts of the floor. One that is laid where nothing of it is under the floor is refused.
+  girder is built over a gap between two parts of the floor. Each stretch is measured separately: it must
+  be at least 300 long. Where joists rest on it, at least one must bear for 40 mm (as on a wall,
+  averaged over the joist width and rounded to whole millimetres). A piece left out is named. The same
+  applies after an edit. One that is laid where nothing of it is under the floor is refused. So is a wall
+  that would leave only the gap between two wings for the girder. A saved girder with too little
+  bearing stays on opening the drawing and when only the spacing changes.
   A girder with its underside at that of the joists lies on the walls that carry the floor and ends at the edge of the
   joists. One that reaches lower would run into the walls, whose tops lie at the underside of the joists. It ends at their faces, a wall in
   its way parts it, and pieces under 300 are left out. It does not go into a wall: pockets and studs under it there are made by hand.

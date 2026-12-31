@@ -592,6 +592,82 @@ fn a_door_swings_into_the_room_on_the_side_of_its_hinges() {
     }
 }
 
+#[test]
+fn loose_beams_above_the_cut_are_named_for_the_building_state_shown() {
+    let mut s = house(true);
+    // The floor starts at the wall tops. The upper beam lies within the 500 margin, but above it.
+    run(&mut s, "floor.create", json!({}));
+    let upper = beam(
+        &mut s,
+        [1000., 0., 2850.],
+        [1000., 5000., 2850.],
+        160.,
+        100.,
+    );
+    let brace = beam(&mut s, [2000., 0., 1500.], [2000., 700., 2200.], 100., 100.);
+    // Above the 1000 cut: one beam and two alternative ends.
+    let old = beam(&mut s, [500., 0., 2300.], [500., 5000., 2300.], 160., 200.);
+    let end = beam(&mut s, [1500., 0., 2300.], [1500., 400., 2300.], 160., 200.);
+    let post = beam(&mut s, [800., 900., 1300.], [800., 900., 2400.], 100., 100.);
+    run(
+        &mut s,
+        "building.mark",
+        json!({"all":true,"mark":"existing"}),
+    );
+    run(
+        &mut s,
+        "building.mark",
+        json!({"elements":[end],"mark":"demolished"}),
+    );
+    let new = beam(
+        &mut s,
+        [1500., 0., 2300.],
+        [1500., 1000., 2300.],
+        160.,
+        200.,
+    );
+    for (command, ask, expected) in [
+        (
+            "sheet.permit",
+            json!({"views":["ground_plans"],"stage":"before"}),
+            vec![],
+        ),
+        ("sheet.ground_plan", json!({"beams":false}), vec![]),
+        (
+            "sheet.ground_plan",
+            json!({"stage":"before"}),
+            vec![old, end],
+        ),
+        ("sheet.ground_plan", json!({}), vec![old, end, new]),
+        (
+            "sheet.ground_plan",
+            json!({"stage":"after"}),
+            vec![old, new],
+        ),
+    ] {
+        let plan = printed(&mut s, command, ask);
+        let note = plan
+            .outcome
+            .notes
+            .iter()
+            .find(|n| n.en.contains("Loose beams above the cut"));
+        assert_eq!(
+            note.is_some(),
+            !expected.is_empty(),
+            "{:?}",
+            plan.outcome.notes
+        );
+        let Some(note) = note else { continue };
+        for id in [old, end, new, post, upper, brace] {
+            assert_eq!(
+                note.de.contains(&format!("#{id}")),
+                expected.contains(&id),
+                "{note:?}"
+            );
+        }
+    }
+}
+
 /// Only openings 2 and 3 lie on or above 1000. Their common cut must be above 1400 and below 1800.
 #[test]
 fn a_ground_plan_names_the_high_windows_and_a_cut_through_every_opening() {

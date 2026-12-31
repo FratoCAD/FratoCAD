@@ -1525,7 +1525,7 @@ dependencies = [
 
 [[package]]
 name = "frato-command"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1534,14 +1534,14 @@ dependencies = [
 
 [[package]]
 name = "frato-doc"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-command",
 ]
 
 [[package]]
 name = "frato-drawing"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64",
  "flate2",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "frato-floor"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "frato-wall",
@@ -1572,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "frato-geom"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "glam",
  "i_overlay",
@@ -1583,7 +1583,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-acis"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-command",
  "frato-geom",
@@ -1593,7 +1593,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-btlx"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-command",
  "frato-geom",
@@ -1606,7 +1606,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-cadwork"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "flate2",
  "frato-command",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-cadwork2d"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-io-cadwork",
  "frato-io-dxf",
@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-dxf"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "png",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-ifc"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-command",
  "frato-geom",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-mesh"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "gltf",
@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "frato-io-native"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "flate2",
  "frato-command",
@@ -1668,7 +1668,7 @@ dependencies = [
 
 [[package]]
 name = "frato-kernel"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cad-mesh",
  "cad-values",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "frato-lists"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "bin-packing",
  "calamine",
@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "frato-materials"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "frato-mcp"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64",
  "bytes",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "frato-roof"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-floor",
  "frato-geom",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "frato-session"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64",
  "calamine",
@@ -1782,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "frato-stair"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "serde",
@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "frato-timber"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-command",
  "frato-geom",
@@ -1802,7 +1802,7 @@ dependencies = [
 
 [[package]]
 name = "frato-ui"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "eframe",
  "egui",
@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "frato-viewport"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "bytemuck",
  "egui",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "frato-wall"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "i_overlay",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "frato-window"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "frato-geom",
  "serde",
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "fratocad"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "arboard",
  "dirs",
@@ -6619,7 +6619,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64",
  "cab",
@@ -6661,9 +6661,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -6720,9 +6720,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -6920,9 +6920,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -6948,9 +6948,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

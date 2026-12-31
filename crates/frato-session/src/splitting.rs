@@ -254,6 +254,7 @@ fn forget_piece(
     before: &Model,
     model: &mut Model,
     piece: ElementId,
+    receipts: &mut crate::commands::Receipts,
 ) -> Result<Vec<Message>, frato_timber::ModelError> {
     let mut notes = Vec::new();
     let named = |joint: &&Joint| joint.elements().contains(&piece);
@@ -305,7 +306,10 @@ fn forget_piece(
         if !stays {
             model.remove_joint(joint.id)?;
             let is_known = before.joint(joint.id).is_some();
-            notes.extend(is_known.then(|| gone_note(joint.id)));
+            if is_known {
+                notes.push(gone_note(joint.id));
+                receipts.named(&notes, [joint.id]);
+            }
         }
         for (other, had) in others.into_iter().zip(had) {
             let now = cuts(model, other);
@@ -601,6 +605,7 @@ struct Across {
     /// The first one of each has the number of the whole timber.
     pieces: BTreeMap<ElementId, Vec<ElementId>>,
     notes: Vec<Message>,
+    receipts: crate::commands::Receipts,
 }
 
 /// Cuts beams across into pieces that keep the section. A joint can be at both of them. `only` names those of which just
@@ -613,6 +618,7 @@ fn cut_across(
 ) -> Result<Across, CommandError> {
     let mut model = before.clone();
     let mut notes = Vec::new();
+    let mut receipts = crate::commands::Receipts::default();
     // The first piece keeps the number of the element, the second one is new.
     let mut second = BTreeMap::new();
     for (id, plan) in plans {
@@ -672,6 +678,7 @@ fn cut_across(
                 let is_there = edges::divide(&mut model, joint, parts, *new);
                 if !is_there.map_err(model_error)? {
                     notes.push(gone_note(joint.id));
+                    receipts.named(&notes, [joint.id]);
                 }
             }
             continue;
@@ -734,7 +741,7 @@ fn cut_across(
         let name = before.called(*id);
         notes.push(bare_note(&name));
         let gone = if *is_second { *id } else { new };
-        notes.extend(forget_piece(before, &mut model, gone).map_err(model_error)?);
+        notes.extend(forget_piece(before, &mut model, gone, &mut receipts).map_err(model_error)?);
         // The timber keeps its number, whichever piece it is.
         if *is_second {
             take_over(&mut model, *id, new).map_err(model_error)?;
@@ -749,6 +756,7 @@ fn cut_across(
     notes.extend(brackets_gone(before, &model));
     Ok(Across {
         model,
+        receipts,
         pieces,
         notes,
     })
@@ -848,6 +856,7 @@ pub(crate) fn cut_through(
 
     let done = cut_across(geometry, &before, &plans, &only)?;
     doc.model = done.model;
+    doc.receipts.include(done.receipts);
     notes.extend(done.notes);
     let mut pieces = BTreeMap::new();
     for (id, own) in &done.pieces {
@@ -870,6 +879,7 @@ pub(crate) fn cut_through(
                     doc.assemblies.join_owner(*id, *new);
                 }
                 doc.model = done.model;
+                doc.receipts.include(done.receipts);
                 doc.sawn.note(&doc.model, &done.pieces);
                 pieces.insert(*id, done.pieces);
                 notes.extend(done.notes);

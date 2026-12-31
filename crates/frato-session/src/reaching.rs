@@ -118,6 +118,9 @@ impl Session {
                     let params = verified(&doc.model, JointParams::EndCut(cut))?;
                     let cut = doc.model.add_joint(params).map_err(model_error)?;
                     doc.model.bind(cut, None, None);
+                    for id in old {
+                        doc.receipts.replace(*id, cut);
+                    }
                     made.push(cut.0);
                 }
             }
@@ -135,6 +138,9 @@ impl Session {
                     format!("Replaced at these ends: the cuts {gone}"),
                     format!("An diesen Enden ersetzt: die Schnitte {gone}"),
                 ));
+                let flat = works.iter().filter(|w| w.reach.cut.is_none());
+                doc.receipts
+                    .named(&outcome.notes, flat.flat_map(|w| w.old.iter().copied()));
             }
             outcome.value = json!({ "joints": made });
             Ok(())

@@ -385,7 +385,21 @@ fn what_cannot_be_drawn_is_said() {
         60.0,
         60.0,
     );
+    // A timber taken into the detail is named there, not again by joint number.
+    let post = timber(&mut s, [1450.0, -175.0, 900.0], [1550.0, -15.0, 2100.0]);
+    recess(
+        &mut s,
+        post,
+        json!({"side":"bottom","at":500,"length":60,"depth":12}),
+    );
     let done = run(&mut s, "detail.draw", draw);
+    assert!(s.place(post).is_none());
+    assert!(
+        done.notes
+            .iter()
+            .any(|n| n.en.starts_with("Taken without") && n.en.contains(&format!("#{post}")))
+    );
+    assert!(!done.notes.iter().any(|n| n.en.starts_with("Work by hand")));
     assert!(s.place(far).is_some(), "it is no part of the detail");
     let slanting = |note: &frato_command::Message| {
         note.de.contains("schräg") && note.de.contains(&format!("#{brace}"))

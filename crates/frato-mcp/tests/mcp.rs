@@ -731,6 +731,50 @@ fn files_are_limited_to_the_allowed_folders() {
 }
 
 #[test]
+fn an_open_connection_follows_save_as_and_never_retains_the_old_grant() {
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("old");
+    let new = root.path().join("new");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::create_dir(&new).unwrap();
+    let app = App::start();
+    // A second client stands in for the user saving the same session in another folder.
+    let mut owner = app.config();
+    owner.paths = owner.paths.allow_write(root.path());
+    let owner = McpServer::start_http(app.client.clone(), owner, HttpOptions::default()).unwrap();
+    let mut config = app.config();
+    config.follow_drawing = true;
+    let agent = McpServer::start_http(app.client.clone(), config, HttpOptions::default()).unwrap();
+    runtime().block_on(async {
+        let user = http_client(owner.http_info().unwrap()).await;
+        let client = http_client(agent.http_info().unwrap()).await;
+        let file = |dir: &std::path::Path| json!({"path":dir.join("drawing.frato")});
+        for dir in [&old, &new] {
+            let saved = call(&user, "file__save", file(dir)).await;
+            assert!(!is_error(&saved), "{saved:?}");
+            let opened = call(&client, "file__open", file(dir)).await;
+            assert!(!is_error(&opened), "{opened:?}");
+        }
+        let denied = call(&client, "file__open", file(&old)).await;
+        assert_eq!(error_kind(&denied), "path_refused");
+        let denied = call(&client, "file__save", file(root.path())).await;
+        assert_eq!(error_kind(&denied), "path_refused");
+        let fresh = new.join("fresh.frato");
+        let batch = json!({"commands":[
+            {"command":"file__new","params":{"discard":true}},
+            {"command":"file__save","params":{"path":fresh}}
+        ]});
+        let saved = call(&client, "run_commands", batch).await;
+        assert_eq!(structured(&saved)["ran"], 2);
+        assert!(fresh.exists());
+        let denied = call(&client, "file__open", file(&old)).await;
+        assert_eq!(error_kind(&denied), "path_refused");
+        client.cancel().await.ok();
+        user.cancel().await.ok();
+    });
+}
+
+#[test]
 fn without_a_policy_no_file_is_allowed() {
     let app = App::start();
     let server = McpServer::start_http(app.client.clone(), app.config(), HttpOptions::default())
