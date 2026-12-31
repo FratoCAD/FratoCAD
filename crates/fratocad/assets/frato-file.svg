@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<path d="M48 9H151L221 79V232Q221 246 207 246H48Q34 246 34 232V23Q34 9 48 9Z" fill="#f3f6f1" stroke="#43534f" stroke-width="9"/>
+<path fill="#f2c438" d="M151 10V65Q151 79 165 79H220Z"/>
+<path d="M151 10V65Q151 79 165 79H220" stroke="#43534f" stroke-width="8" fill="none"/>
+<clipPath id="mark"><rect x="59" y="96" width="136" height="128" rx="14"/></clipPath>
+<g clip-path="url(#mark)"><path fill="#19201f" d="M59 96H195V224H59Z"/>
+<polygon points="-180.6,420.2 114.0,172.9 114.0,149.0 142.5,149.0 432.2,-94.1 405.8,-125.5 -207.0,388.7" fill="#f2c438"/><rect x="121.0" y="156.0" width="48.6" height="48.6" fill="#edf3ed"/></g>
+</svg>

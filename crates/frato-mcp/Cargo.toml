@@ -1,0 +1,43 @@
+[package]
+name = "frato-mcp"
+description = "MCP server that lets AI agents model, check and list timber structures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-command.workspace = true
+frato-io-native.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
+tokio-util.workspace = true
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
+tempfile.workspace = true
+# The real session, without the geometry kernel; the tests bring a small fake geometry.
+frato-session = { path = "../frato-session", default-features = false }
+frato-geom.workspace = true
+frato-timber.workspace = true
+
+[[test]]
+name = "stdio"
+harness = false
+
+[lints]
+workspace = true

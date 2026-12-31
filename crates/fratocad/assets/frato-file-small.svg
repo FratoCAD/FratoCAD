@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 16 16">
+<!-- The sheet for 16 and 24 pixels, on the pixels of the smallest size. -->
+<path d="M1.5 .5H9.5L14.5 5.5V15.5H1.5Z" fill="#f3f6f1" stroke="#43534f"/>
+<path d="M9.5 .5V5.5H14.5Z" fill="#f2c438" stroke="#43534f" stroke-linejoin="round"/>
+<clipPath id="mark"><path d="M3 7H13V14H3Z"/></clipPath>
+<g clip-path="url(#mark)"><path fill="#19201f" d="M3 7H13V14H3Z"/>
+<path fill="#f2c438" d="M2 11.200L8.500 6H13.500L10.500 8.400V9H7V11.200L2 15.200Z"/><path fill="#edf3ed" d="M8 10H11V13H8Z"/></g>
+</svg>

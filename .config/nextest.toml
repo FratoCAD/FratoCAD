@@ -1,0 +1,39 @@
+# Runs every test in a process of its own, many side by side: `cargo nextest run --workspace`.
+# It leaves out doctests; they need `cargo test --workspace --doc` afterwards.
+
+[profile.default]
+# Half of the threads of a PC with 24, so that other work goes on beside it.
+test-threads = 12
+fail-fast = false
+# A test that fails now and then is a fault, so nothing is tried twice.
+retries = 0
+# One that hangs is ended after half an hour, so that it does not hold up the run for good.
+slow-timeout = { period = "60s", terminate-after = 30 }
+
+[test-groups]
+graphics-card = { max-threads = 4 }
+
+# Each of these opens the graphics card for itself.
+[[profile.default.overrides]]
+filter = """
+binary_id(frato-viewport::render) + binary_id(frato-viewport::widget)
++ (binary_id(frato-viewport) & test(/^render::(foam|pipelines)::tests::a_(graphics_)?card_/))
+"""
+test-group = "graphics-card"
+
+# The longest ones start first, so that none of them runs on alone at the end.
+[[profile.default.overrides]]
+filter = """
+(binary_id(frato-session::hostile) & test(every_base_is_valid))
++ (binary_id(frato-session::stairs) & (test(stairs_that_turn) + test(=stairs_have_housed_steps_and_no_clashes)))
++ (binary_id(frato-session::roof_layers) & test(layers_))
++ (binary_id(frato-session::roofs) & test(=walls_end_at_the_roof_without_clashes))
++ (binary_id(frato-session::dormer_roofs) & test(=hip_rafters_leave_the_plates_whole_at_every_pitch))
++ (binary_id(frato-session::bores) & test(=a_chain_of_changes_taken_back_in_any_order_leaves_every_bore_as_it_was))
++ (binary_id(frato-roof::framing) & test(timbers_fit_together))
++ (binary_id(frato-io-btlx::btlx) & test(=timber_joints::joints_of_split_timbers))
++ (binary_id(frato-ui::keyboard) & test(commands_start_by_their))
++ (binary_id(frato-ui::manual) & test(every_line_the_manual))
++ (binary_id(frato-ui::interface) & test(wild_typing_and_clicking))
+"""
+priority = 50

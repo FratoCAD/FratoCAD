@@ -1,0 +1,13 @@
+balken -3000;-60;0 3000;-60;0 120x200 name=Zerrbalken material=C24
+balken -3374;-40;-66 @3464;0;2000 80x180 name=Sparren material=C24
+spiegeln #2 0;0;0 x copy=ja
+balken -50;-50;200 @0;0;1750 100x100 name=Hängepfosten material=C24
+kerve #2 #1 60
+kerve #3 #1 60
+first #2 #3
+anpassen #4 #2
+anpassen #4 #3
+zapfen #4 #1 thickness=40 width=60 length=60 play=1
+bohren #1,#4 0;-100;170 y 20
+attribute #1-4 group="Binder 1"
+kopieren #1-4 @0;1250;0 3

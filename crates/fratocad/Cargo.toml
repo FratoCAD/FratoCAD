@@ -1,0 +1,53 @@
+[package]
+name = "fratocad"
+description = "FratoCAD, the timber construction CAD application for Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fratocad"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource.workspace = true
+
+[dependencies]
+arboard.workspace = true
+dirs.workspace = true
+eframe.workspace = true
+egui.workspace = true
+frato-command.workspace = true
+frato-geom.workspace = true
+frato-io-native.workspace = true
+frato-mcp.workspace = true
+frato-session = { path = "../frato-session" }
+frato-ui = { path = "../frato-ui" }
+frato-viewport.workspace = true
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform"] }
+minisign-verify.workspace = true
+png.workspace = true
+pollster.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+windows-registry.workspace = true
+
+[dev-dependencies]
+egui-wgpu.workspace = true
+egui_kittest.workspace = true
+minisign.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+resvg.workspace = true
+winsafe = { version = "0.0.29", features = ["gui"] }

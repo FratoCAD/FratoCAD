@@ -1,0 +1,5 @@
+/target
+/samples-private
+*.pdb
+.env
+Thumbs.db

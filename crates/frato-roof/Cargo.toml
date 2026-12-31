@@ -1,0 +1,26 @@
+[package]
+name = "frato-roof"
+description = "Roof surfaces from a building outline and the timbers that carry them, for FratoCAD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-floor.workspace = true
+frato-geom.workspace = true
+frato-wall.workspace = true
+i_overlay.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+frato-timber.workspace = true
+geo-straight-skeleton = "0.1"
+resvg = { workspace = true, features = ["text", "system-fonts"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+balken -3000;-60;0 3000;-60;0 120x200 name=Zerrbalken material=C24
+balken -3374;-40;-66 @3464;0;2000 80x180 name=Sparren material=C24
+spiegeln #2 0;0;0 x copy=ja
+balken -50;-50;200 @0;0;1750 100x100 name=Hängepfosten material=C24

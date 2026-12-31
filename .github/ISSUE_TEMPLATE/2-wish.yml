@@ -1,0 +1,22 @@
+name: Wish / Wunsch
+description: Something is missing or takes too many steps. / Etwas fehlt oder ist zu umständlich.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: What is to be done? / Was soll erledigt werden?
+      description: The job on the site or in the workshop, not only the button. / Die Arbeit auf der Baustelle oder in der Werkstatt, nicht nur der Knopf.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How is it done today? / Wie geht es heute?
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea / Idee
+      description: >-
+        In words or as an own sketch. No screenshots, icons, texts or catalogues of other programs. /
+        In Worten oder als eigene Skizze. Keine Bildschirmfotos, Symbole, Texte oder Kataloge anderer Programme.

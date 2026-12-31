@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="540" viewBox="0 -30 1000 540" font-family="Segoe UI, Arial, sans-serif" font-size="21">
+<title>Die Bezugsecke eines Balkens</title>
+<rect y="-30" width="1000" height="540" fill="#fff"/>
+<g stroke="#4a3a24" stroke-width="2.5" stroke-linejoin="round">
+<polygon points="300,430 920,215 920,45 300,260" fill="#d9b27c"/>
+<polygon points="300,260 920,45 770,-7 150,208" fill="#f0d9b5"/>
+<polygon points="300,430 150,378 150,208 300,260" fill="#e6c592"/>
+</g>
+<line x1="300" y1="430" x2="994.4" y2="189.2" stroke="#1f5fa8" stroke-width="2" stroke-dasharray="9 6"/>
+<line x1="300" y1="430" x2="920" y2="215" stroke="#1f5fa8" stroke-width="5"/>
+<circle cx="300" cy="430" r="9" fill="#b03a2e"/><circle cx="920" cy="215" r="9" fill="#b03a2e"/>
+<g fill="#b03a2e"><text x="304" y="468">Anfang</text><text x="878" y="255">Ende</text></g>
+<text x="650" y="384.5" fill="#1f5fa8">die Linie, die du tippst oder klickst</text>
+<g stroke="#4a3a24" stroke-width="2" marker-start="url(#p)" marker-end="url(#p)">
+<line x1="294" y1="448" x2="144" y2="396"/>
+<line x1="130" y1="378" x2="130" y2="208"/></g>
+<g fill="#4a3a24"><text x="118" y="464">Breite,</text><text x="118" y="490">nach links</text><text x="52" y="286">Höhe,</text><text x="24" y="312">nach oben</text></g>
+<defs><marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a3a24"/></marker></defs>
+</svg>

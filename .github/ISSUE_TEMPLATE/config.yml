@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem / Sicherheitslücke
+    url: https://github.com/FratoCAD/FratoCAD/security/advisories/new
+    about: Reported privately, not as an issue. / Vertraulich melden, nicht als Issue.
+  - name: Manual / Handbuch
+    url: https://github.com/FratoCAD/FratoCAD/tree/main/docs/handbuch
+    about: What the program can do and how. / Was das Programm kann und wie es geht.

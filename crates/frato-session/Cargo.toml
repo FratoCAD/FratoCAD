@@ -1,0 +1,56 @@
+[package]
+name = "frato-session"
+description = "The FratoCAD session: owns the document, runs commands, evaluates geometry in the background"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The real geometry kernel. Building it takes a long time; `--no-default-features` leaves it out.
+default = ["kernel"]
+kernel = ["dep:frato-kernel"]
+
+[dependencies]
+base64.workspace = true
+frato-command.workspace = true
+frato-doc.workspace = true
+frato-drawing.workspace = true
+frato-floor.workspace = true
+frato-geom.workspace = true
+frato-io-acis.workspace = true
+frato-io-btlx.workspace = true
+frato-io-cadwork.workspace = true
+frato-io-cadwork2d.workspace = true
+frato-io-dxf.workspace = true
+frato-io-ifc.workspace = true
+frato-io-mesh.workspace = true
+frato-io-native.workspace = true
+frato-kernel = { workspace = true, optional = true }
+frato-lists.workspace = true
+frato-materials.workspace = true
+frato-timber.workspace = true
+frato-roof.workspace = true
+frato-stair.workspace = true
+frato-wall.workspace = true
+frato-window.workspace = true
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+calamine.workspace = true
+cpu-time.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+
+[[example]]
+name = "costs"
+required-features = ["kernel"]
+
+[lints]
+workspace = true

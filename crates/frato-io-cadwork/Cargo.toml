@@ -1,0 +1,20 @@
+[package]
+name = "frato-io-cadwork"
+description = "Read-only import of cadwork 3D files for FratoCAD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-command.workspace = true
+quick-xml.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+flate2.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "frato-io-cadwork2d"
+description = "Read-only import of cadwork 2D plans for FratoCAD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-io-cadwork.workspace = true
+frato-io-dxf.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

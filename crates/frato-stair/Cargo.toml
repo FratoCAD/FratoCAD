@@ -1,0 +1,18 @@
+[package]
+name = "frato-stair"
+description = "Timber stairs of FratoCAD: rises and goings, strings, treads and risers, as a pure calculation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-geom.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "frato-timber"
+description = "Timber domain model of FratoCAD: elements, joints and the parts they describe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-command.workspace = true
+frato-geom.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

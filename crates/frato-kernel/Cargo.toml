@@ -1,0 +1,23 @@
+[package]
+name = "frato-kernel"
+description = "Exact solids for FratoCAD: the only crate that names SolidCore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cad-mesh.workspace = true
+cad-values.workspace = true
+frato-geom.workspace = true
+solidcore-ops = { workspace = true, features = ["all-fixes"] }
+solidcore-record.workspace = true
+solidcore-step.workspace = true
+solidcore-tess.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

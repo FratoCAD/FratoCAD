@@ -1,0 +1,6 @@
+# LLVM loses the upper half of a pair of numbers when it puts registers together: a place came out with y = 0, only in
+# optimised programs (llvm/llvm-project 240874, rust-lang/rust 166733; not mended in December 2026). This switches that
+# step off, for the crates of others as well. Flags in RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS replace the ones here: whoever sets
+# them adds this one. The build script of `fratocad` stops an optimised build without it.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-Cllvm-args=-join-liveintervals=false"]

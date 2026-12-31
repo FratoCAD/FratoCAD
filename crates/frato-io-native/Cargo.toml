@@ -1,0 +1,21 @@
+[package]
+name = "frato-io-native"
+description = "Reads and writes the native .frato file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+frato-command.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+flate2.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,49 @@
+OSB/4|OSB/4|OSB/4|OSB4|OSB 4
+OSB/3|OSB/3|OSB/3|OSB|OSB3|OSB 3
+Chipboard|Chipboard|Spanplatte|Spanplatte*|Flachpress*|Particle*|Chipboard*
+MDF sheathing board|MDF sheathing board|Holzfaserplatte MDF|MDF*|DWD|DHF
+Vapour brake sd 2|Vapour brake sd 2|Dampfbremse sd 2 m|Dampfbremse|Dampfbremsfolie|Dampfbremsbahn|Vapour brake
+PE foil sd 100|PE foil sd 100|PE-Folie sd 100 m|PE-Folie|PE foil|Dampfsperre|Vapour barrier
+Underlay membrane|Underlay membrane|Unterdeckbahn|Unterspannbahn|Fassadenbahn|Windbremse|Roofing underlay
+Bitumen sheet|Bitumen sheet|Bitumenbahn|Bitumen*|Dachpappe*
+Gypsum fibre board|Gypsum fibre board|Gipsfaserplatte|Gipsfaser*|Gypsum fibre*|GF|Fermacell*
+Gypsum plaster|Gypsum plaster|Gipsputz|Gipsputz*|Gipsmörtel*|Gypsum plaster*|Gypsum mortar*
+Cement screed|Cement screed|Zementestrich|Estrich*|Zementestrich*|Screed*|Cement screed*|Zementmörtel*|Cement mortar*
+Lime plaster|Lime plaster|Kalkputz|Kalkputz*|Kalkmörtel*|Lime plaster*|Lime mortar*
+Lime-cement plaster|Lime-cement plaster|Kalkzementputz|Putz*|Kalkzementputz*|Zementputz*|Plaster|Render*|Lime-cement plaster*
+Gypsum board|Gypsum board|Gipskartonplatte|Gips*|Gyps*|GKB|GKF|Plasterboard|Drywall
+Wood wool board|Wood wool board|Holzwolleplatte|Holzwolle*|HWL*|Wood wool*
+Wood fibre insulation|Wood fibre insulation|Holzfaserdämmung|Holzfaserdämm*|Wood fibre insulation*
+Wood fibre board|Wood fibre board|Holzfaserplatte|Holzfaser*|Weichfaser*|HWF|Fibreboard
+Mineral wool 032|Mineral wool 032|Mineralwolle 032|MW 032|Steinwolle 032|Glaswolle 032|Klemmfilz 032|Mineralwolle WLG 032|Mineralwolle WLS 032
+Mineral wool 035|Mineral wool 035|Mineralwolle 035|MW 035|Steinwolle 035|Glaswolle 035|Klemmfilz 035|Mineralwolle WLG 035|Mineralwolle WLS 035
+Impact sound insulation|Impact sound insulation|Trittschalldämmung Mineralwolle|Trittschall*|Impact sound*
+EPS 035|EPS 035|EPS 035|EPS*|Polystyrol*|Styropor*
+XPS 035|XPS 035|XPS 035|XPS*
+PUR 025|PUR 025|PUR 025|PUR*|PIR*|Polyurethan*
+Cellulose insulation|Cellulose insulation|Zellulosedämmung|Zellulose*|Cellulose*
+Mineral wool|Mineral wool|Mineralwolle|Steinwolle|*wolle*|*wool*|Dämm*|Insulation*
+Aerated concrete masonry|Aerated concrete masonry|Porenbetonmauerwerk|Porenbeton*|Gasbeton*|Aerated concrete*
+Calcium silicate masonry|Calcium silicate masonry|Kalksandsteinmauerwerk|Kalksandstein*|Calcium silicate*
+Clay plaster|Clay plaster|Lehmputz|Lehm*|Clay plaster*
+Loose fill|Loose fill|Schüttung|Schüttung*|Splitt*|Kies*|Sand|Gravel*|Loose fill*
+Roof tiles|Roof tiles|Dachziegel|Dachziegel*|Dachstein*|Ziegeldeckung|Roof tile*
+Concrete|Concrete|Beton|Beton*|Concrete*|Stahlbeton|Stahlbeton*|Reinforced concrete
+Brick masonry|Brick masonry|Ziegelmauerwerk|Mauer*|Masonry|Ziegel*|Backstein*|Vollziegel*|Brick*|Mauerstein*|Stein*
+Aluminium|Aluminium|Aluminium|Alu*
+Steel S235|Steel S235|Stahl S235|S235|S355|Stahl*|Steel|Metall*|Metal
+Float glass|Float glass|Floatglas|Glas*|Glass
+Glulam GL24h|Glulam GL24h|Brettschichtholz GL24h|GL24h|GL|BSH|BS|Glulam|Glued*|Brettschicht*|Leimholz*|Glulam GL24h
+Glulam GL28c|Glulam GL28c|Brettschichtholz GL28c|GL28c
+Glulam GL30c|Glulam GL30c|Brettschichtholz GL30c|GL30c
+Solid wood panel|Solid wood panel|Massivholzplatte|BSP|CLT|Brettsperrholz*|Dreischicht*|Massivholzplatte*|3-Schicht*
+LVL|LVL|Furnierschichtholz (LVL)|FSH|Furnierschichtholz*|Kerto*
+Plywood|Plywood|Sperrholz|Sperrholz*|Furnier*|Plywood|BFU|Multiplex*
+Larch|Larch|Lärche|Laerche|Lärche*
+Douglas fir|Douglas fir|Douglasie|Douglas*
+Oak|Oak|Eiche|Eiche*
+Pine|Pine|Kiefer|Kiefer*
+Solid timber C16|Solid timber C16|Vollholz C16|C16
+Solid structural timber C24|Solid structural timber C24|Konstruktionsvollholz C24|C24|KVH|KVH*|NH|Fichte|Fichte C24|Fichte (C24)|Spruce|Spruce C24|Spruce (C24)|Tanne|Fir
+Solid timber C30|Solid timber C30|Vollholz C30|C30
+Boarding|Boarding|Schalung|Schalung*|Rauspund*|Brett*|Diele*|Boarding

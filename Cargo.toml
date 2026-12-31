@@ -1,0 +1,131 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["third_party"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+authors = ["FratoCAD contributors"]
+repository = "https://github.com/FratoCAD/FratoCAD"
+publish = false
+
+[workspace.dependencies]
+frato-command = { path = "crates/frato-command" }
+frato-doc = { path = "crates/frato-doc" }
+frato-drawing = { path = "crates/frato-drawing" }
+frato-floor = { path = "crates/frato-floor" }
+frato-geom = { path = "crates/frato-geom" }
+frato-io-cadwork = { path = "crates/frato-io-cadwork" }
+frato-io-cadwork2d = { path = "crates/frato-io-cadwork2d" }
+frato-io-btlx = { path = "crates/frato-io-btlx" }
+frato-io-dxf = { path = "crates/frato-io-dxf" }
+frato-io-acis = { path = "crates/frato-io-acis" }
+frato-io-ifc = { path = "crates/frato-io-ifc" }
+frato-io-mesh = { path = "crates/frato-io-mesh" }
+frato-io-native = { path = "crates/frato-io-native" }
+frato-kernel = { path = "crates/frato-kernel" }
+frato-mcp = { path = "crates/frato-mcp" }
+frato-lists = { path = "crates/frato-lists" }
+frato-materials = { path = "crates/frato-materials" }
+frato-roof = { path = "crates/frato-roof" }
+frato-session = { path = "crates/frato-session" }
+frato-stair = { path = "crates/frato-stair" }
+frato-timber = { path = "crates/frato-timber" }
+frato-ui = { path = "crates/frato-ui" }
+frato-viewport = { path = "crates/frato-viewport" }
+frato-wall = { path = "crates/frato-wall" }
+frato-window = { path = "crates/frato-window" }
+
+glam = { version = "0.30", features = ["serde"] }
+sha2 = { version = "0.11.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
+thiserror = "2"
+# Divides panels among boards; only its part for rectangles, on one thread.
+bin-packing = { version = "0.4", default-features = false, features = ["two-d", "parallel"] }
+rust_xlsxwriter = { version = "0.107", default-features = false }
+calamine = { version = "0.40", default-features = false }
+quick-xml = "0.41"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+cpu-time = "1"
+tempfile = "3"
+rmcp = { version = "3.16", default-features = false }
+tokio = { version = "1", default-features = false }
+tokio-util = { version = "0.7", default-features = false }
+hyper = { version = "1", default-features = false }
+hyper-util = { version = "0.1", default-features = false }
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+base64 = "0.23"
+getrandom = "0.4"
+# Only to select the pure Rust deflate backend (miniz_oxide) for zip.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+png = "0.18"
+# Reads the logo of a firm; the version that is below egui already.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Turns the manual (Markdown) into one HTML file; used by xtask only.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+pdf-writer = "0.16"
+rstar = "0.14"
+i_overlay = { version = "9.4", default-features = false }
+subsetter = "0.2.6"
+# The version subsetter uses itself, so that no further copy is built.
+skrifa = "0.42"
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "0.38", default-features = false }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "vulkan"] }
+egui_kittest = { version = "0.38", default-features = false, features = ["wgpu"] }
+raw-window-handle = "0.6"
+rfd = { version = "0.18", default-features = false }
+arboard = { version = "3.7", default-features = false }
+dirs = "7"
+# The language of Windows, for the first start.
+sys-locale = "0.3"
+# Asks for new versions. TLS, trusted certificates and the proxy are those of Windows, so no C code and no list of certificates of our own.
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
+# Checks the signature of a loaded installer. `minisign` signs, which only the tests do.
+minisign = "0.11"
+minisign-verify = "0.3"
+
+# Release tooling: only `crates/xtask` and the build script of `fratocad`, never part of the program, but for resvg.
+# resvg also draws the pictures of the wall, roof and floor examples and reads the logo of a firm (`frato-drawing`).
+resvg = { version = "0.51", default-features = false }
+ico = "0.6"
+msi = "0.11"
+cab = "0.6"
+uuid = { version = "1", default-features = false }
+windows-registry = "0.101"
+winresource = "0.1"
+
+# Geometry kernel (Apache-2.0). One revision for all crates; the update rule is in
+# docs/architecture.md. Only frato-kernel may use these.
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+solidcore-step = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+cad-values = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+cad-mesh = { git = "https://github.com/tangency-labs/solidcore", rev = "c78570db7790733ef9044ceaf1b433be345544ee" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

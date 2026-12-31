@@ -1,0 +1,55 @@
+name: Mistake / Fehler
+description: Something is wrong, crashes or gives a wrong measure. / Etwas ist falsch, stürzt ab oder misst falsch.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or German. / Englisch oder Deutsch.
+
+        **Everything here is public. Do not attach files with data of customers or other people.**
+        **Alles hier ist öffentlich. Keine Dateien mit Daten von Kunden oder anderen Personen anhängen.**
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The command `about` shows it, with the graphics card. / Der Befehl `angaben` zeigt sie, samt Grafikkarte.
+      placeholder: 0.9.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what was expected? / Was ist passiert, was war erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps / Schritte
+      description: In their order. The up arrow in the command line brings back earlier lines. / Der Reihe nach. Pfeil nach oben in der Befehlszeile holt frühere Eingaben zurück.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Message, word for word / Meldung im Wortlaut
+      description: F7 opens the list of messages. / F7 öffnet die Liste der Meldungen.
+  - type: textarea
+    id: files
+    attributes:
+      label: Picture and file / Bild und Datei
+      description: >-
+        A screenshot, or a small `.frato` file that shows the mistake, packed as ZIP. Only files that may be published. /
+        Ein Bildschirmfoto oder eine kleine `.frato`-Datei, die den Fehler zeigt, als ZIP. Nur Dateien, die öffentlich sein dürfen.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before sending / Vor dem Absenden
+      options:
+        - label: Nothing here holds data of customers or other people. / Nichts hier enthält Daten von Kunden oder anderen Personen.
+          required: true
